@@ -43,6 +43,36 @@ struct MemosClient {
         return url
     }
 
+    /// Replaces a memo's content (used to toggle todo items).
+    /// PATCH /api/memos/{id}?updateMask=content
+    func updateMemoContent(name: String, content: String) async throws {
+        let memoID = name.replacingOccurrences(of: "memos/", with: "")
+        guard var components = URLComponents(
+            url: baseURL.appendingPathComponent("api/memos/\(memoID)"),
+            resolvingAgainstBaseURL: false
+        ) else {
+            throw MemosError.invalidURL
+        }
+        components.queryItems = [URLQueryItem(name: "updateMask", value: "content")]
+        guard let url = components.url else { throw MemosError.invalidURL }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "PATCH"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpBody = try JSONEncoder().encode(["content": content])
+
+        let (_, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw MemosError.http(-1) }
+        switch http.statusCode {
+        case 200..<300: return
+        case 401, 403: throw MemosError.unauthorized
+        case 404, 410: throw MemosError.apiNotFound(http.statusCode)
+        default: throw MemosError.http(http.statusCode)
+        }
+    }
+
     /// Generic GET for the unversioned Memos REST API (/api/...).
     private func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
         guard var components = URLComponents(url: baseURL.appendingPathComponent(path),

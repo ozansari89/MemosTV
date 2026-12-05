@@ -196,7 +196,10 @@ struct NotesView: View {
             .fullScreenCover(item: $selectedMemo) { memo in
                 NoteDetailView(
                     memo: memo,
-                    imageURLs: memo.imageAttachments.compactMap { store.imageURL(for: $0) }
+                    imageURLs: memo.imageAttachments.compactMap { store.imageURL(for: $0) },
+                    onSaveContent: { newContent in
+                        await store.saveContent(memo, content: newContent)
+                    }
                 )
             }
         }
@@ -333,6 +336,7 @@ enum MDKind: Equatable {
     case code
     case divider
     case space
+    case task(done: Bool, index: Int)
 
     var isSpace: Bool {
         if case .space = self { return true }
@@ -351,6 +355,7 @@ enum MarkdownParser {
         var result: [MDBlock] = []
         var inCode = false
         var codeLines: [String] = []
+        var taskCount = 0
 
         func append(_ kind: MDKind, _ text: String = "") {
             result.append(MDBlock(kind: kind, text: text))
@@ -391,6 +396,13 @@ enum MarkdownParser {
                 append(.quote, String(line[r.upperBound...]))
                 continue
             }
+            if let r = line.range(of: #"^[-*+]\s+\[[ xX]\]\s*"#, options: .regularExpression) {
+                let mark = line[r]
+                let done = mark.contains(where: { $0 == "x" || $0 == "X" })
+                append(.task(done: done, index: taskCount), String(line[r.upperBound...]))
+                taskCount += 1
+                continue
+            }
             if let r = line.range(of: #"^[-*+]\s+"#, options: .regularExpression) {
                 append(.bullet, String(line[r.upperBound...]))
                 continue
@@ -426,6 +438,7 @@ enum MarkdownParser {
 struct MarkdownView: View {
     let content: String
     var compact: Bool = false
+    var onToggle: ((Int) -> Void)? = nil
 
     private var blocks: [MDBlock] {
         MarkdownParser.blocks(MarkdownSource.clean(content))
@@ -499,6 +512,10 @@ struct MarkdownView: View {
                 .frame(height: 2)
                 .padding(.vertical, compact ? 4 : 12)
 
+        case .task(let done, let index):
+            TaskRow(text: block.text, done: done, index: index, compact: compact,
+                    bodySize: bodySize, onToggle: onToggle)
+
         case .space:
             Color.clear
                 .frame(height: compact ? 4 : 10)
@@ -518,6 +535,124 @@ struct MarkdownView: View {
 
     private func inline(_ text: String) -> Text {
         Text(MarkdownParser.attributed(text))
+    }
+}
+
+// MARK: - Todo items
+
+/// Flips "- [ ]" to "- [x]" (and back) for the n-th task in the raw note text.
+/// Lines inside code blocks are skipped, matching the parser.
+enum TaskToggle {
+    static func toggle(_ raw: String, index target: Int) -> String {
+        var lines = raw.components(separatedBy: "\n")
+        var inCode = false
+        var count = 0
+        for i in lines.indices {
+            let trimmed = lines[i].trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") {
+                inCode.toggle()
+                continue
+            }
+            if inCode { continue }
+            guard trimmed.range(of: #"^[-*+]\s+\[[ xX]\]"#, options: .regularExpression) != nil else { continue }
+            if count == target {
+                let isDone = lines[i].range(of: #"\[[xX]\]"#, options: .regularExpression) != nil
+                if let bracket = lines[i].range(of: #"\[[ xX]\]"#, options: .regularExpression) {
+                    lines[i].replaceSubrange(bracket, with: isDone ? "[ ]" : "[x]")
+                }
+                break
+            }
+            count += 1
+        }
+        return lines.joined(separator: "\n")
+    }
+}
+
+struct TodoCheckbox: View {
+    let done: Bool
+    var size: CGFloat = 40
+
+    var body: some View {
+        let radius = size * 0.28
+        ZStack {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(done ? Color(red: 0.20, green: 0.78, blue: 0.52) : Color.white.opacity(0.06))
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(done ? Color.clear : Color.white.opacity(0.55), lineWidth: size * 0.09)
+            if done {
+                CheckmarkShape()
+                    .stroke(Color.white, style: StrokeStyle(lineWidth: size * 0.13, lineCap: .round, lineJoin: .round))
+                    .padding(size * 0.24)
+            }
+        }
+        .frame(width: size, height: size)
+        .shadow(color: done ? Color.green.opacity(0.35) : .clear, radius: 10, y: 4)
+    }
+}
+
+struct CheckmarkShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX + rect.width * 0.06, y: rect.midY + rect.height * 0.02))
+        p.addLine(to: CGPoint(x: rect.minX + rect.width * 0.40, y: rect.maxY - rect.height * 0.14))
+        p.addLine(to: CGPoint(x: rect.maxX - rect.width * 0.04, y: rect.minY + rect.height * 0.10))
+        return p
+    }
+}
+
+struct RowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        RowBody(configuration: configuration)
+    }
+}
+
+private struct RowBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        configuration.label
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .background(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(isFocused ? Color.white.opacity(0.14) : Color.clear)
+            )
+            .scaleEffect(isFocused ? 1.02 : 1)
+            .animation(.easeOut(duration: 0.15), value: isFocused)
+    }
+}
+
+struct TaskRow: View {
+    let text: String
+    let done: Bool
+    let index: Int
+    let compact: Bool
+    let bodySize: CGFloat
+    let onToggle: ((Int) -> Void)?
+
+    var body: some View {
+        if let onToggle, !compact {
+            Button {
+                onToggle(index)
+            } label: {
+                rowContent
+            }
+            .buttonStyle(RowButtonStyle())
+        } else {
+            rowContent
+        }
+    }
+
+    private var rowContent: some View {
+        HStack(alignment: .center, spacing: compact ? 12 : 22) {
+            TodoCheckbox(done: done, size: compact ? 26 : 40)
+            Text(MarkdownParser.attributed(text))
+                .font(.system(size: bodySize))
+                .foregroundStyle(done ? Color.white.opacity(0.5) : Color.white)
+                .strikethrough(done, color: Color.white.opacity(0.6))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -574,8 +709,17 @@ struct NoteCard: View {
 struct NoteDetailView: View {
     let memo: Memo
     let imageURLs: [URL]
+    let onSaveContent: (String) async -> Bool
 
+    @State private var content: String
     @Environment(\.dismiss) private var dismiss
+
+    init(memo: Memo, imageURLs: [URL], onSaveContent: @escaping (String) async -> Bool) {
+        self.memo = memo
+        self.imageURLs = imageURLs
+        self.onSaveContent = onSaveContent
+        _content = State(initialValue: memo.content)
+    }
 
     var body: some View {
         ZStack {
@@ -585,8 +729,7 @@ struct NoteDetailView: View {
                 VStack(alignment: .leading, spacing: 56) {
                     header
 
-                    MarkdownView(content: memo.content)
-                        .focusable()
+                    MarkdownView(content: content, onToggle: { toggleTask($0) })
 
                     if !imageURLs.isEmpty {
                         VStack(spacing: 40) {
@@ -610,6 +753,19 @@ struct NoteDetailView: View {
         }
         .foregroundStyle(.white)
         .onExitCommand { dismiss() }
+    }
+
+    /// Updates the checkbox immediately, saves to the server, and reverts if saving fails.
+    private func toggleTask(_ index: Int) {
+        let previous = content
+        content = TaskToggle.toggle(content, index: index)
+        let updated = content
+        Task {
+            let saved = await onSaveContent(updated)
+            if !saved {
+                content = previous
+            }
+        }
     }
 
     // Blurred copy of the first image as the backdrop; plain gradient when there is no image.

@@ -23,6 +23,13 @@ enum NotesSource: Hashable, Identifiable {
     }
 }
 
+extension Memo {
+    func replacingContent(_ newContent: String) -> Memo {
+        Memo(name: name, creator: creator, content: newContent, visibility: visibility,
+             space: space, attachments: attachments, createTime: createTime, updateTime: updateTime)
+    }
+}
+
 @MainActor
 final class NotesStore: ObservableObject {
     @Published private(set) var memos: [Memo] = []
@@ -107,6 +114,22 @@ final class NotesStore: ObservableObject {
             return nil
         }
         return client.fileURL(for: attachment)
+    }
+
+    /// Saves new content for a memo and updates the local list. Returns true on success.
+    func saveContent(_ memo: Memo, content: String) async -> Bool {
+        guard let server = AppConfig.serverURL, let token = AppConfig.token else { return false }
+        do {
+            let client = try MemosClient(serverURL: server, token: token)
+            try await client.updateMemoContent(name: memo.name, content: content)
+            if let index = memos.firstIndex(where: { $0.name == memo.name }) {
+                memos[index] = memos[index].replacingContent(content)
+            }
+            return true
+        } catch {
+            errorMessage = "Not kaydedilemedi: \(error.localizedDescription)"
+            return false
+        }
     }
 
     private func makeFilter(for source: NotesSource) -> String? {
