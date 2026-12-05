@@ -10,7 +10,15 @@ struct SettingsView: View {
     @State private var isChecking = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 36) {
+        ZStack {
+            LinearGradient(
+                colors: [Color(white: 0.18), Color(white: 0.05)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
+
+            VStack(alignment: .leading, spacing: 36) {
             Text("Memos Bağlantısı")
                 .font(.system(size: 52, weight: .bold))
 
@@ -41,7 +49,9 @@ struct SettingsView: View {
                 }
             }
         }
-        .padding(120)
+            .padding(120)
+        }
+        .foregroundStyle(.white)
     }
 
     private func save() async {
