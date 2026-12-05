@@ -143,11 +143,7 @@ struct NotesView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 30) {
-                    header
-
-                    SourceBar(sources: store.sources, selected: store.source) { source in
-                        Task { await store.select(source) }
-                    }
+                    topRow
 
                     TagBar(tags: store.tagCounts, selected: $store.selectedTag)
 
@@ -205,24 +201,29 @@ struct NotesView: View {
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 20) {
-            Text(store.source.title)
-                .font(.system(size: 52, weight: .bold))
-            Spacer()
+    /// Refresh and Settings sit directly left of the source tabs on the same row,
+    /// so one swipe left from the first tab reaches them.
+    private var topRow: some View {
+        HStack(alignment: .center, spacing: 20) {
             Button {
-                Task { await store.load() }
+                showSettings = true
             } label: {
-                Label("Yenile", systemImage: "arrow.clockwise")
+                Image(systemName: "gearshape")
+                    .font(.system(size: 26, weight: .semibold))
             }
             .buttonStyle(ChipButtonStyle())
 
             Button {
-                showSettings = true
+                Task { await store.load() }
             } label: {
-                Label("Ayarlar", systemImage: "gearshape")
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 26, weight: .semibold))
             }
             .buttonStyle(ChipButtonStyle())
+
+            SourceBar(sources: store.sources, selected: store.source) { source in
+                Task { await store.select(source) }
+            }
         }
     }
 }
@@ -345,7 +346,7 @@ enum MDKind: Equatable {
 }
 
 struct MDBlock: Identifiable {
-    let id = UUID()
+    let id: Int
     let kind: MDKind
     let text: String
 }
@@ -358,7 +359,7 @@ enum MarkdownParser {
         var taskCount = 0
 
         func append(_ kind: MDKind, _ text: String = "") {
-            result.append(MDBlock(kind: kind, text: text))
+            result.append(MDBlock(id: result.count, kind: kind, text: text))
         }
 
         for rawLine in text.components(separatedBy: "\n") {
@@ -441,7 +442,16 @@ struct MarkdownView: View {
     var onToggle: ((Int) -> Void)? = nil
 
     private var blocks: [MDBlock] {
-        MarkdownParser.blocks(MarkdownSource.clean(content))
+        let all = MarkdownParser.blocks(MarkdownSource.clean(content))
+        guard compact else { return all }
+        // Card preview: keep the first few text blocks, but always keep todos so they are visible.
+        var nonTaskSeen = 0
+        return all.filter { block in
+            if case .task = block.kind { return true }
+            if block.kind.isSpace { return true }
+            nonTaskSeen += 1
+            return nonTaskSeen <= 4
+        }
     }
 
     private var bodySize: CGFloat { compact ? 26 : 34 }
@@ -696,6 +706,7 @@ struct NoteCard: View {
             }
             .padding(30)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .foregroundStyle(.white)
         }
         .frame(maxWidth: .infinity)
         .frame(height: Self.cardHeight)
