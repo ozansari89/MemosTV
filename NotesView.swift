@@ -52,7 +52,7 @@ struct RemoteImage: View {
     }
 }
 
-// MARK: - Button style (readable on focus, selected state, subtle elegance)
+// MARK: - Button styles
 
 struct ChipButtonStyle: ButtonStyle {
     var isSelected: Bool = false
@@ -83,9 +83,6 @@ private struct ChipBody: View {
             .animation(.easeOut(duration: 0.18), value: isFocused)
     }
 
-    /// Focused: white fill so the label flips to black and stays readable.
-    /// Selected (not focused): only an accent frame, no fill.
-    /// Normal: faint fill.
     private var backgroundColor: Color {
         if isFocused { return .white }
         if isSelected { return .clear }
@@ -96,6 +93,40 @@ private struct ChipBody: View {
         if isFocused { return .clear }
         if isSelected { return .accentColor }
         return Color.white.opacity(0.12)
+    }
+}
+
+struct TabButtonStyle: ButtonStyle {
+    var isSelected: Bool = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        TabBody(configuration: configuration, isSelected: isSelected)
+    }
+}
+
+private struct TabBody: View {
+    let configuration: ButtonStyleConfiguration
+    let isSelected: Bool
+
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        VStack(spacing: 12) {
+            configuration.label
+                .font(.system(size: 32, weight: isSelected ? .bold : .medium))
+                .foregroundStyle(isSelected || isFocused ? Color.white : Color.white.opacity(0.55))
+            Capsule()
+                .fill(isSelected ? Color.accentColor : Color.clear)
+                .frame(width: 56, height: 5)
+        }
+        .padding(.horizontal, 26)
+        .padding(.vertical, 14)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(isFocused ? Color.white.opacity(0.12) : Color.clear)
+        )
+        .scaleEffect(isFocused ? 1.04 : 1)
+        .animation(.easeOut(duration: 0.18), value: isFocused)
     }
 }
 
@@ -145,6 +176,7 @@ struct NotesView: View {
                             .buttonStyle(.card)
                         }
                     }
+                    .focusSection()
                 }
                 .padding(60)
             }
@@ -192,7 +224,7 @@ struct NotesView: View {
     }
 }
 
-// MARK: - Source bar (Notlarım / Explore / spaces)
+// MARK: - Source tabs (Notlarım / Explore / spaces)
 
 struct SourceBar: View {
     let sources: [NotesSource]
@@ -212,6 +244,20 @@ struct SourceBar: View {
             .padding(.vertical, 28)
         }
         .scrollClipDisabled()
+        .focusSection()
+    }
+}
+
+struct SourceTab: View {
+    let title: String
+    let isOn: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+        }
+        .buttonStyle(TabButtonStyle(isSelected: isOn))
     }
 }
 
@@ -237,6 +283,7 @@ struct TagBar: View {
             .padding(.vertical, 28)
         }
         .scrollClipDisabled()
+        .focusSection()
     }
 }
 
@@ -260,96 +307,217 @@ struct FilterChip: View {
     }
 }
 
-// MARK: - Markdown rendering for cards and note view
+// MARK: - Markdown: cleanup of Memos-specific syntax
 
-enum MarkdownText {
-    /// Turns Memos markdown into displayable text: heading markers, quote markers
-    /// and list markers are cleaned up, inline bold/italic/links are kept.
-    static func render(_ raw: String) -> AttributedString {
-        let cleaned = raw
-            .components(separatedBy: "\n")
-            .map(cleanLine)
-            .joined(separator: "\n")
+enum MarkdownSource {
+    /// Removes what should not appear as text: images (and their file names),
+    /// attachment links, and #tags (tags are shown separately at the bottom).
+    static func clean(_ raw: String) -> String {
+        var s = raw
+        s = s.replacingOccurrences(of: #"!\[[^\]]*\]\([^)]*\)"#, with: "", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"\[[^\]]*\]\(/file/[^)]*\)"#, with: "", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"<img[^>]*>"#, with: "", options: [.regularExpression, .caseInsensitive])
+        s = s.replacingOccurrences(of: #"(?<![\p{L}\p{N}_/&])#[\p{L}\p{N}_\-/]+"#, with: "", options: .regularExpression)
+        return s
+    }
+}
 
+// MARK: - Markdown: block parser
+
+enum MDKind: Equatable {
+    case heading(Int)
+    case paragraph
+    case bullet
+    case numbered(Int)
+    case quote
+    case code
+    case divider
+    case space
+
+    var isSpace: Bool {
+        if case .space = self { return true }
+        return false
+    }
+}
+
+struct MDBlock: Identifiable {
+    let id = UUID()
+    let kind: MDKind
+    let text: String
+}
+
+enum MarkdownParser {
+    static func blocks(_ text: String) -> [MDBlock] {
+        var result: [MDBlock] = []
+        var inCode = false
+        var codeLines: [String] = []
+
+        func append(_ kind: MDKind, _ text: String = "") {
+            result.append(MDBlock(kind: kind, text: text))
+        }
+
+        for rawLine in text.components(separatedBy: "\n") {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+
+            if line.hasPrefix("```") {
+                if inCode {
+                    append(.code, codeLines.joined(separator: "\n"))
+                    codeLines = []
+                }
+                inCode.toggle()
+                continue
+            }
+            if inCode {
+                codeLines.append(rawLine)
+                continue
+            }
+
+            if line.isEmpty {
+                if result.last?.kind.isSpace == true { continue }
+                append(.space)
+                continue
+            }
+
+            if line.range(of: #"^([-*_]\s*){3,}$"#, options: .regularExpression) != nil {
+                append(.divider)
+                continue
+            }
+            if let r = line.range(of: #"^#{1,6}\s+"#, options: .regularExpression) {
+                let level = line[r].filter { $0 == "#" }.count
+                append(.heading(level), String(line[r.upperBound...]))
+                continue
+            }
+            if let r = line.range(of: #"^>\s?"#, options: .regularExpression) {
+                append(.quote, String(line[r.upperBound...]))
+                continue
+            }
+            if let r = line.range(of: #"^[-*+]\s+"#, options: .regularExpression) {
+                append(.bullet, String(line[r.upperBound...]))
+                continue
+            }
+            if let r = line.range(of: #"^\d+[.)]\s+"#, options: .regularExpression) {
+                let number = Int(line[r].filter { $0.isNumber }) ?? 1
+                append(.numbered(number), String(line[r.upperBound...]))
+                continue
+            }
+            append(.paragraph, line)
+        }
+
+        if inCode, !codeLines.isEmpty {
+            append(.code, codeLines.joined(separator: "\n"))
+        }
+        return result
+    }
+
+    /// Inline markdown: **bold**, *italic*, `code`, links.
+    static func attributed(_ text: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(
             interpretedSyntax: .inlineOnlyPreservingWhitespace
         )
-        if let parsed = try? AttributedString(markdown: cleaned, options: options),
-           !parsed.characters.isEmpty {
+        if let parsed = try? AttributedString(markdown: text, options: options) {
             return parsed
         }
-        return AttributedString(raw)
-    }
-
-    private static func cleanLine(_ line: String) -> String {
-        var l = line.trimmingCharacters(in: .whitespaces)
-
-        // Horizontal rules (---, ***, ___) carry no text.
-        if l.range(of: #"^([-*_]\s*){3,}$"#, options: .regularExpression) != nil {
-            return ""
-        }
-        // Headings: "## Title" -> "Title"
-        if let range = l.range(of: #"^#{1,6}\s+"#, options: .regularExpression) {
-            l.removeSubrange(range)
-        }
-        // Quotes: "> text" -> "text"
-        if let range = l.range(of: #"^>\s?"#, options: .regularExpression) {
-            l.removeSubrange(range)
-        }
-        // Bullets: "- item" / "* item" / "+ item" -> "• item"
-        if let range = l.range(of: #"^[-*+]\s+"#, options: .regularExpression) {
-            l.replaceSubrange(range, with: "• ")
-        }
-        return l
+        return AttributedString(text)
     }
 }
 
-// MARK: - Source tabs (Notlarım / Explore / spaces): large text with an underline
+// MARK: - Markdown: view
 
-struct TabButtonStyle: ButtonStyle {
-    var isSelected: Bool = false
+struct MarkdownView: View {
+    let content: String
+    var compact: Bool = false
 
-    func makeBody(configuration: Configuration) -> some View {
-        TabBody(configuration: configuration, isSelected: isSelected)
+    private var blocks: [MDBlock] {
+        MarkdownParser.blocks(MarkdownSource.clean(content))
     }
-}
 
-private struct TabBody: View {
-    let configuration: ButtonStyleConfiguration
-    let isSelected: Bool
-
-    @Environment(\.isFocused) private var isFocused
+    private var bodySize: CGFloat { compact ? 26 : 34 }
 
     var body: some View {
-        VStack(spacing: 12) {
-            configuration.label
-                .font(.system(size: 32, weight: isSelected ? .bold : .medium))
-                .foregroundStyle(isSelected || isFocused ? Color.white : Color.white.opacity(0.55))
-            Capsule()
-                .fill(isSelected ? Color.accentColor : Color.clear)
-                .frame(width: 56, height: 5)
+        VStack(alignment: .leading, spacing: compact ? 8 : 16) {
+            ForEach(blocks) { block in
+                blockView(block)
+            }
         }
-        .padding(.horizontal, 26)
-        .padding(.vertical, 14)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(isFocused ? Color.white.opacity(0.12) : Color.clear)
-        )
-        .scaleEffect(isFocused ? 1.04 : 1)
-        .animation(.easeOut(duration: 0.18), value: isFocused)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
-}
 
-struct SourceTab: View {
-    let title: String
-    let isOn: Bool
-    let action: () -> Void
+    @ViewBuilder
+    private func blockView(_ block: MDBlock) -> some View {
+        switch block.kind {
+        case .heading(let level):
+            inline(block.text)
+                .font(.system(size: headingSize(level), weight: .bold))
+                .padding(.top, compact ? 0 : 10)
 
-    var body: some View {
-        Button(action: action) {
-            Text(title)
+        case .paragraph:
+            inline(block.text)
+                .font(.system(size: bodySize))
+
+        case .bullet:
+            HStack(alignment: .firstTextBaseline, spacing: 18) {
+                Text("•")
+                    .font(.system(size: bodySize, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.6))
+                inline(block.text)
+                    .font(.system(size: bodySize))
+            }
+
+        case .numbered(let number):
+            HStack(alignment: .firstTextBaseline, spacing: 16) {
+                Text("\(number).")
+                    .font(.system(size: bodySize, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.6))
+                inline(block.text)
+                    .font(.system(size: bodySize))
+            }
+
+        case .quote:
+            HStack(alignment: .top, spacing: 20) {
+                Rectangle()
+                    .fill(Color.accentColor)
+                    .frame(width: 5)
+                inline(block.text)
+                    .font(.system(size: bodySize))
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+            .fixedSize(horizontal: false, vertical: true)
+
+        case .code:
+            Text(block.text)
+                .font(.system(size: bodySize * 0.8, design: .monospaced))
+                .padding(24)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Color.white.opacity(0.08))
+                )
+
+        case .divider:
+            Rectangle()
+                .fill(Color.white.opacity(0.2))
+                .frame(height: 2)
+                .padding(.vertical, compact ? 4 : 12)
+
+        case .space:
+            Color.clear
+                .frame(height: compact ? 4 : 10)
         }
-        .buttonStyle(TabButtonStyle(isSelected: isOn))
+    }
+
+    private func headingSize(_ level: Int) -> CGFloat {
+        let base: CGFloat
+        switch level {
+        case 1: base = 52
+        case 2: base = 44
+        case 3: base = 38
+        default: base = 34
+        }
+        return compact ? base * 0.6 : base
+    }
+
+    private func inline(_ text: String) -> Text {
+        Text(MarkdownParser.attributed(text))
     }
 }
 
@@ -375,14 +543,10 @@ struct NoteCard: View {
                     .clipped()
             }
 
-            VStack(alignment: .leading, spacing: 16) {
-                Text(MarkdownText.render(memo.content.trimmingCharacters(in: .whitespacesAndNewlines)))
-                    .font(.system(size: 26))
-                    .lineLimit(thumbnailURL == nil ? 9 : 4)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 14) {
+                MarkdownView(content: memo.content, compact: true)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .clipped()
 
                 if !memo.tags.isEmpty {
                     Text(memo.tags.map { "#\($0)" }.joined(separator: "  "))
@@ -421,11 +585,18 @@ struct NoteDetailView: View {
                 VStack(alignment: .leading, spacing: 56) {
                     header
 
-                    ForEach(imageURLs, id: \.self) { url in
-                        framedImage(url)
-                    }
+                    MarkdownView(content: memo.content)
+                        .focusable()
 
-                    bodyText
+                    if !imageURLs.isEmpty {
+                        VStack(spacing: 40) {
+                            ForEach(imageURLs, id: \.self) { url in
+                                RemoteImage(url: url, contentMode: .fit)
+                                    .frame(maxWidth: .infinity, maxHeight: 900)
+                                    .focusable()
+                            }
+                        }
+                    }
 
                     if !memo.tags.isEmpty {
                         tagRow
@@ -476,29 +647,6 @@ struct NoteDetailView: View {
         }
     }
 
-    // Image in a rounded, shadowed frame, centered in the column.
-    private func framedImage(_ url: URL) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
-        return Color.clear
-            .frame(maxWidth: .infinity)
-            .frame(height: 600)
-            .overlay { RemoteImage(url: url, contentMode: .fit) }
-            .clipShape(shape)
-            .background(shape.fill(Color.black.opacity(0.35)))
-            .overlay(shape.strokeBorder(Color.white.opacity(0.18), lineWidth: 2))
-            .shadow(color: .black.opacity(0.5), radius: 30, y: 16)
-            .focusable()
-    }
-
-    private var bodyText: some View {
-        Text(renderedContent)
-            .font(.system(size: 34, weight: .regular))
-            .lineSpacing(10)
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .focusable()
-    }
-
     private var tagRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 14) {
@@ -513,9 +661,5 @@ struct NoteDetailView: View {
             }
         }
         .scrollClipDisabled()
-    }
-
-    private var renderedContent: AttributedString {
-        MarkdownText.render(memo.content)
     }
 }
