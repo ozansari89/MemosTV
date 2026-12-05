@@ -251,6 +251,8 @@ struct NotesView: View {
     @State private var showSearch = false
     @State private var showTools = false
     @State private var toolsToken = 0
+    @FocusState private var toolsFocused: Bool
+    @FocusState private var avatarFocused: Bool
     @State private var selectedMemo: Memo?
     @State private var memoToDelete: Memo?
     @AppStorage("cardLayout") private var layoutRaw: String = CardLayout.quad.rawValue
@@ -311,6 +313,9 @@ struct NotesView: View {
                     author: store.author(for: memo),
                     onSaveContent: { newContent in
                         await store.saveContent(memo, content: newContent)
+                    },
+                    loadComments: {
+                        await store.comments(for: memo)
                     }
                 )
             }
@@ -373,6 +378,7 @@ struct NotesView: View {
                         showSettings = true
                     }
                 }
+                .focused($toolsFocused)
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
 
@@ -392,6 +398,7 @@ struct NotesView: View {
                 }
             }
             .buttonStyle(NoteCardButtonStyle())
+            .focused($avatarFocused)
         }
         .task(id: toolsToken) {
             await autoHideTools()
@@ -403,12 +410,24 @@ struct NotesView: View {
         toolsToken += 1
     }
 
+    /// Hides the tools after 10 seconds without interaction.
+    /// While the focus is on any of the tool buttons or the avatar, the countdown does not run.
     private func autoHideTools() async {
         guard showTools else { return }
-        try? await Task.sleep(nanoseconds: 5_000_000_000)
-        guard !Task.isCancelled, showTools else { return }
-        withAnimation(.easeInOut(duration: 0.25)) {
-            showTools = false
+        var idle = 0
+        while showTools && !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            if toolsFocused || avatarFocused {
+                idle = 0
+                continue
+            }
+            idle += 1
+            if idle >= 10 {
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    showTools = false
+                }
+                break
+            }
         }
     }
 
@@ -569,6 +588,7 @@ enum MDKind: Equatable {
     case code
     case divider
     case task(done: Bool, index: Int)
+    case table([[String]])
     case space
 
     var isSpace: Bool {
@@ -589,13 +609,17 @@ enum MarkdownParser {
         var inCode = false
         var codeLines: [String] = []
         var taskCount = 0
+        let lines = text.components(separatedBy: "\n")
 
         func append(_ kind: MDKind, _ text: String = "") {
             result.append(MDBlock(id: result.count, kind: kind, text: text))
         }
 
-        for rawLine in text.components(separatedBy: "\n") {
+        var i = 0
+        while i < lines.count {
+            let rawLine = lines[i]
             let line = rawLine.trimmingCharacters(in: .whitespaces)
+            i += 1
 
             if line.hasPrefix("```") {
                 if inCode {
@@ -607,6 +631,18 @@ enum MarkdownParser {
             }
             if inCode {
                 codeLines.append(rawLine)
+                continue
+            }
+
+            // Table: a row starting with "|", followed by a separator row such as |---|---|
+            if line.hasPrefix("|"), i < lines.count, isTableSeparator(lines[i]) {
+                var rows = [splitRow(line)]
+                i += 1
+                while i < lines.count, lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("|") {
+                    rows.append(splitRow(lines[i]))
+                    i += 1
+                }
+                append(.table(rows))
                 continue
             }
 
@@ -652,6 +688,20 @@ enum MarkdownParser {
             append(.code, codeLines.joined(separator: "\n"))
         }
         return result
+    }
+
+    private static func isTableSeparator(_ raw: String) -> Bool {
+        let line = raw.trimmingCharacters(in: .whitespaces)
+        guard line.contains("-"), line.contains("|") else { return false }
+        return line.allSatisfy { "|-: ".contains($0) }
+    }
+
+    /// "| a | b |" -> ["a", "b"]
+    private static func splitRow(_ raw: String) -> [String] {
+        var line = raw.trimmingCharacters(in: .whitespaces)
+        if line.hasPrefix("|") { line.removeFirst() }
+        if line.hasSuffix("|") { line.removeLast() }
+        return line.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
     /// Inline markdown: **bold**, *italic*, `code`, links.
@@ -764,6 +814,9 @@ struct MarkdownView: View {
                 onToggle: onToggle
             )
 
+        case .table(let rows):
+            MarkdownTable(rows: rows, fontSize: compact ? 22 : 28)
+
         case .space:
             Color.clear
                 .frame(height: compact ? 4 : 10)
@@ -783,6 +836,45 @@ struct MarkdownView: View {
 
     private func inline(_ text: String) -> Text {
         Text(MarkdownParser.attributed(text))
+    }
+}
+
+// MARK: - Markdown table
+
+/// Clean table: bold header row, thin separators between rows, rounded frame.
+struct MarkdownTable: View {
+    let rows: [[String]]
+    let fontSize: CGFloat
+
+    var body: some View {
+        let columns = rows.map { $0.count }.max() ?? 0
+        VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
+                HStack(spacing: 0) {
+                    ForEach(0..<columns, id: \.self) { column in
+                        Text(MarkdownParser.attributed(column < row.count ? row[column] : ""))
+                            .font(.system(size: fontSize, weight: rowIndex == 0 ? .bold : .regular))
+                            .foregroundStyle(Theme.text)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .background(rowIndex == 0 ? Theme.text.opacity(0.08) : Color.clear)
+
+                if rowIndex < rows.count - 1 {
+                    Rectangle()
+                        .fill(Theme.text.opacity(0.2))
+                        .frame(height: 1)
+                }
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Theme.text.opacity(0.25), lineWidth: 1)
+        )
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -1146,7 +1238,7 @@ struct ImageViewer: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            Theme.background.ignoresSafeArea()
             RemoteImage(url: url, contentMode: .fit)
                 .padding(40)
         }
@@ -1170,13 +1262,23 @@ struct NoteDetailView: View {
 
     @State private var content: String
     @State private var viewerImage: ViewerItem?
+    @State private var comments: [CommentItem] = []
     @Environment(\.dismiss) private var dismiss
 
-    init(memo: Memo, imageURLs: [URL], author: AuthorInfo, onSaveContent: @escaping (String) async -> Bool) {
+    let loadComments: () async -> [CommentItem]
+
+    init(
+        memo: Memo,
+        imageURLs: [URL],
+        author: AuthorInfo,
+        onSaveContent: @escaping (String) async -> Bool,
+        loadComments: @escaping () async -> [CommentItem]
+    ) {
         self.memo = memo
         self.imageURLs = imageURLs
         self.author = author
         self.onSaveContent = onSaveContent
+        self.loadComments = loadComments
         _content = State(initialValue: memo.content)
     }
 
@@ -1189,36 +1291,18 @@ struct NoteDetailView: View {
                     header
 
                     MarkdownView(content: content, onToggle: { toggleTask($0) })
+                        .focusable()
 
                     if !imageURLs.isEmpty {
-                        LazyVGrid(
-                            columns: [GridItem(.adaptive(minimum: 420), spacing: 32)],
-                            alignment: .leading,
-                            spacing: 32
-                        ) {
-                            ForEach(imageURLs, id: \.self) { url in
-                                ZStack {
-                                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                        .fill(Theme.card.opacity(0.35))
-                                    RemoteImage(url: url, contentMode: .fit)
-                                        .padding(16)
-                                }
-                                .frame(height: 340)
-                                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                        .strokeBorder(Theme.text.opacity(0.3), lineWidth: 1)
-                                )
-                                .focusable()
-                                .onTapGesture {
-                                    viewerImage = ViewerItem(url: url)
-                                }
-                            }
-                        }
+                        imageRows
                     }
 
                     if !memo.tags.isEmpty {
                         tagRow
+                    }
+
+                    if !comments.isEmpty {
+                        commentsSection
                     }
                 }
                 .frame(maxWidth: 1400, alignment: .leading)
@@ -1230,6 +1314,9 @@ struct NoteDetailView: View {
         .foregroundStyle(Theme.text)
         .fullScreenCover(item: $viewerImage) { item in
             ImageViewer(url: item.url)
+        }
+        .task {
+            comments = await loadComments()
         }
         .onExitCommand { dismiss() }
     }
@@ -1286,6 +1373,68 @@ struct NoteDetailView: View {
             }
             .buttonStyle(ChipButtonStyle())
         }
+    }
+
+    /// Image boxes, two per row. Each box is a fixed size and shows the whole photo inside it.
+    private var imageRows: some View {
+        VStack(spacing: 32) {
+            ForEach(Array(stride(from: 0, to: imageURLs.count, by: 2)), id: \.self) { start in
+                HStack(spacing: 32) {
+                    imageBox(imageURLs[start])
+                    if start + 1 < imageURLs.count {
+                        imageBox(imageURLs[start + 1])
+                    } else {
+                        Color.clear.frame(maxWidth: .infinity)
+                    }
+                }
+            }
+        }
+    }
+
+    private func imageBox(_ url: URL) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        return ZStack {
+            shape.fill(Theme.card.opacity(0.35))
+            RemoteImage(url: url, contentMode: .fit)
+                .padding(16)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 408)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Theme.text.opacity(0.3), lineWidth: 1))
+        .focusable()
+        .onTapGesture {
+            viewerImage = ViewerItem(url: url)
+        }
+    }
+
+    /// Minimal comment list: avatar, name, date, then the comment text.
+    private var commentsSection: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            Text("Yorumlar · \(comments.count)")
+                .font(.system(size: 24, weight: .semibold))
+                .foregroundStyle(Theme.text.opacity(0.7))
+
+            ForEach(comments) { comment in
+                HStack(alignment: .top, spacing: 18) {
+                    AvatarView(source: comment.author.avatar, size: 44)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 12) {
+                            if !comment.author.name.isEmpty {
+                                Text(comment.author.name)
+                                    .font(.system(size: 22, weight: .semibold))
+                            }
+                            Text(comment.date.formatted(date: .abbreviated, time: .shortened))
+                                .font(.system(size: 18))
+                                .foregroundStyle(Theme.text.opacity(0.55))
+                        }
+                        MarkdownView(content: comment.text, compact: true)
+                    }
+                }
+                .focusable()
+            }
+        }
+        .padding(.top, 24)
     }
 
     private var tagRow: some View {

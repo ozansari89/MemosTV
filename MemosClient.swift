@@ -135,6 +135,15 @@ struct MemosClient {
         )
     }
 
+    /// Comments on a memo. GET /api/memos/{id}/comments
+    func fetchComments(memoName: String) async throws -> [Memo] {
+        let response: MemoListResponse = try await get(
+            "api/memos/\(memoID(memoName))/comments",
+            query: [URLQueryItem(name: "pageSize", value: "100")]
+        )
+        return response.memos
+    }
+
     /// Pins or unpins a memo. PATCH /api/memos/{id}?updateMask=pinned
     func updateMemoPinned(name: String, pinned: Bool) async throws {
         let body = try JSONEncoder().encode(["pinned": pinned])

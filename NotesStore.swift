@@ -205,6 +205,17 @@ final class NotesStore: ObservableObject {
         }
     }
 
+    /// Comments on a memo, oldest first, with author names and avatars.
+    func comments(for memo: Memo) async -> [CommentItem] {
+        guard let server = AppConfig.serverURL, let token = AppConfig.token,
+              let client = try? MemosClient(serverURL: server, token: token) else { return [] }
+        guard let fetched = try? await client.fetchComments(memoName: memo.name) else { return [] }
+        await loadMissingAuthors(client: client, memos: fetched)
+        return fetched
+            .sorted { $0.date < $1.date }
+            .map { CommentItem(id: $0.name, author: author(for: $0), text: $0.content, date: $0.date) }
+    }
+
     // MARK: Private helpers
 
     private func loadMissingAuthors(client: MemosClient, memos: [Memo]) async {
@@ -240,12 +251,19 @@ final class NotesStore: ObservableObject {
         let me = currentUser ?? ""
         switch source {
         case .mine:
-            return "creator == \"\(me)\""
+            return "creator == \"\(me)\" && parent == null"
         case .explore:
             // Public or protected notes written by someone else.
-            return "(visibility == \"PUBLIC\" || visibility == \"PROTECTED\") && creator != \"\(me)\""
+            return "(visibility == \"PUBLIC\" || visibility == \"PROTECTED\") && creator != \"\(me)\" && parent == null"
         case .space(let space):
-            return "space == \"\(space.name)\""
+            return "space == \"\(space.name)\" && parent == null"
         }
     }
+}
+
+struct CommentItem: Identifiable {
+    let id: String
+    let author: AuthorInfo
+    let text: String
+    let date: Date
 }
