@@ -190,7 +190,7 @@ struct NotesView: View {
                                     thumbnailURL: memo.imageAttachments.first.flatMap { store.imageURL(for: $0) }
                                 )
                             }
-                            .buttonStyle(.card)
+                            .buttonStyle(NoteCardButtonStyle())
                         }
                     }
                     .focusSection()
@@ -689,6 +689,26 @@ struct TaskRow: View {
     }
 }
 
+// MARK: - Note card button style (no fill, no system plate)
+
+struct NoteCardButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        NoteCardBody(configuration: configuration)
+    }
+}
+
+private struct NoteCardBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        configuration.label
+            .scaleEffect(isFocused ? 1.04 : 1)
+            .shadow(color: .black.opacity(isFocused ? 0.45 : 0), radius: 24, y: 12)
+            .animation(.easeOut(duration: 0.18), value: isFocused)
+    }
+}
+
 // MARK: - Note card (all cards share the same size)
 
 struct NoteCard: View {
@@ -733,11 +753,10 @@ struct NoteCard: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: Self.cardHeight)
-        .background(Theme.card.opacity(0.10))
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(Theme.text.opacity(0.22), lineWidth: 1.5)
+                .strokeBorder(Theme.text, lineWidth: 1)
         )
     }
 }
