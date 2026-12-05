@@ -109,4 +109,3 @@ struct MemosClient {
         return all
     }
 }
-

@@ -52,6 +52,44 @@ struct RemoteImage: View {
     }
 }
 
+// MARK: - Button style (readable on focus, selected state, subtle elegance)
+
+struct ChipButtonStyle: ButtonStyle {
+    var isSelected: Bool = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        ChipBody(configuration: configuration, isSelected: isSelected)
+    }
+}
+
+private struct ChipBody: View {
+    let configuration: ButtonStyleConfiguration
+    let isSelected: Bool
+
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        configuration.label
+            .font(.system(size: 26, weight: .semibold))
+            .foregroundStyle(isFocused ? Color.black : Color.white)
+            .padding(.horizontal, 32)
+            .padding(.vertical, 16)
+            .background(backgroundColor, in: Capsule())
+            .overlay(
+                Capsule().strokeBorder(Color.white.opacity(isFocused ? 0 : 0.12), lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(isFocused ? 0.35 : 0), radius: 18, y: 10)
+            .scaleEffect(isFocused ? 1.06 : 1)
+            .animation(.easeOut(duration: 0.18), value: isFocused)
+    }
+
+    private var backgroundColor: Color {
+        if isFocused { return .white }
+        if isSelected { return .accentColor }
+        return Color.white.opacity(0.10)
+    }
+}
+
 // MARK: - Notes screen
 
 struct NotesView: View {
@@ -124,7 +162,7 @@ struct NotesView: View {
     }
 
     private var header: some View {
-        HStack {
+        HStack(spacing: 20) {
             Text(store.source.title)
                 .font(.system(size: 52, weight: .bold))
             Spacer()
@@ -133,11 +171,14 @@ struct NotesView: View {
             } label: {
                 Label("Yenile", systemImage: "arrow.clockwise")
             }
+            .buttonStyle(ChipButtonStyle())
+
             Button {
                 showSettings = true
             } label: {
                 Label("Ayarlar", systemImage: "gearshape")
             }
+            .buttonStyle(ChipButtonStyle())
         }
     }
 }
@@ -198,41 +239,44 @@ struct FilterChip: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Text(title)
                 if let count {
                     Text("\(count)")
-                        .foregroundStyle(.secondary)
+                        .opacity(0.7)
                 }
             }
-            .font(.headline)
-            .padding(.horizontal, 26)
-            .padding(.vertical, 14)
-            .background(isOn ? Color.accentColor : Color.white.opacity(0.12), in: Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChipButtonStyle(isSelected: isOn))
     }
 }
 
-// MARK: - Note card
+// MARK: - Note card (all cards share the same size)
 
 struct NoteCard: View {
+    static let cardHeight: CGFloat = 560
+    static let imageHeight: CGFloat = 260
+
     let memo: Memo
     let thumbnailURL: URL?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let thumbnailURL {
-                RemoteImage(url: thumbnailURL)
+                // Color.clear fixes the size; the image sits in an overlay so it cannot push the card bigger.
+                Color.clear
                     .frame(maxWidth: .infinity)
-                    .frame(height: 260)
+                    .frame(height: Self.imageHeight)
+                    .overlay {
+                        RemoteImage(url: thumbnailURL)
+                    }
                     .clipped()
             }
 
             VStack(alignment: .leading, spacing: 16) {
                 Text(memo.content.trimmingCharacters(in: .whitespacesAndNewlines))
                     .font(.system(size: 26))
-                    .lineLimit(thumbnailURL == nil ? 9 : 5)
+                    .lineLimit(thumbnailURL == nil ? 9 : 4)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -250,15 +294,16 @@ struct NoteCard: View {
                     .foregroundStyle(.tertiary)
             }
             .padding(30)
-            .frame(maxWidth: .infinity, minHeight: thumbnailURL == nil ? 320 : 240, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity)
+        .frame(height: Self.cardHeight)
         .background(Color.white.opacity(0.08))
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 }
 
-// MARK: - Full note view
+// MARK: - Full note view (scrollable with the Siri Remote)
 
 struct NoteDetailView: View {
     let memo: Memo
@@ -282,16 +327,25 @@ struct NoteDetailView: View {
                         } label: {
                             Label("Kapat", systemImage: "xmark")
                         }
+                        .buttonStyle(ChipButtonStyle())
                     }
 
+                    // Focusable content lets the Siri Remote scroll the view.
                     ForEach(imageURLs, id: \.self) { url in
-                        RemoteImage(url: url, contentMode: .fit)
+                        Color.clear
                             .frame(maxWidth: .infinity)
+                            .frame(height: 560)
+                            .overlay {
+                                RemoteImage(url: url, contentMode: .fit)
+                            }
+                            .clipped()
+                            .focusable()
                     }
 
                     Text(renderedContent)
                         .font(.system(size: 34))
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .focusable()
 
                     if !memo.tags.isEmpty {
                         Text(memo.tags.map { "#\($0)" }.joined(separator: "  "))
