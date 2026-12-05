@@ -89,11 +89,20 @@ struct SpaceListResponse: Decodable {
 }
 
 struct CurrentUserResponse: Decodable {
-    let user: CurrentUser
+    let user: UserProfile
 }
 
-struct CurrentUser: Decodable {
+struct UserProfile: Decodable, Hashable {
     let name: String          // e.g. "users/1"
+    let nickname: String?
+    let username: String?
+    let avatarUrl: String?
+
+    var displayName: String {
+        if let nickname, !nickname.isEmpty { return nickname }
+        if let username, !username.isEmpty { return username }
+        return name
+    }
 }
 
 struct TagCount: Identifiable, Hashable {

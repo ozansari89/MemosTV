@@ -22,6 +22,52 @@ enum Theme {
     static let text = Color(hex: 0xF1F5F9)         // all text
 }
 
+// MARK: - Card layouts
+
+enum CardLayout: String, CaseIterable {
+    case quad   // 4 columns
+    case duo    // 2 columns
+    case tiles  // 3 columns, photo-first tiles (Instagram style)
+
+    var columns: Int {
+        switch self {
+        case .quad: return 4
+        case .duo: return 2
+        case .tiles: return 3
+        }
+    }
+
+    var cardHeight: CGFloat {
+        switch self {
+        case .quad: return 560
+        case .duo: return 600
+        case .tiles: return 420
+        }
+    }
+
+    var imageHeight: CGFloat {
+        switch self {
+        case .quad: return 240
+        case .duo: return 320
+        case .tiles: return 420
+        }
+    }
+
+    var iconName: String {
+        switch self {
+        case .quad: return "square.grid.2x2"
+        case .duo: return "rectangle.grid.1x2"
+        case .tiles: return "square.grid.3x3"
+        }
+    }
+
+    var next: CardLayout {
+        let all = CardLayout.allCases
+        let index = all.firstIndex(of: self) ?? 0
+        return all[(index + 1) % all.count]
+    }
+}
+
 // MARK: - Image loading (Memos files require the Bearer token)
 
 final class AuthenticatedImageCache {
@@ -70,6 +116,34 @@ struct RemoteImage: View {
             image = await AuthenticatedImageCache.shared.image(for: url, token: AppConfig.token ?? "")
             failed = (image == nil)
         }
+    }
+}
+
+struct AvatarView: View {
+    let source: AvatarSource
+    var size: CGFloat = 40
+
+    var body: some View {
+        Group {
+            switch source {
+            case .image(let image):
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            case .remote(let url):
+                RemoteImage(url: url)
+            case .placeholder:
+                Image(systemName: "person.fill")
+                    .resizable()
+                    .scaledToFit()
+                    .padding(size * 0.22)
+                    .foregroundStyle(Theme.text.opacity(0.6))
+            }
+        }
+        .frame(width: size, height: size)
+        .background(Theme.card.opacity(0.4))
+        .clipShape(Circle())
+        .overlay(Circle().strokeBorder(Theme.text.opacity(0.5), lineWidth: 1))
     }
 }
 
@@ -151,20 +225,47 @@ private struct TabBody: View {
     }
 }
 
+struct NoteCardButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        NoteCardBody(configuration: configuration)
+    }
+}
+
+private struct NoteCardBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        configuration.label
+            .scaleEffect(isFocused ? 1.04 : 1)
+            .shadow(color: .black.opacity(isFocused ? 0.45 : 0), radius: 24, y: 12)
+            .animation(.easeOut(duration: 0.18), value: isFocused)
+    }
+}
+
 // MARK: - Notes screen
 
 struct NotesView: View {
     @StateObject private var store = NotesStore()
     @State private var showSettings = false
+    @State private var showSearch = false
     @State private var selectedMemo: Memo?
+    @State private var memoToDelete: Memo?
+    @AppStorage("cardLayout") private var layoutRaw: String = CardLayout.quad.rawValue
 
-    private let columns = [GridItem(.adaptive(minimum: 380), spacing: 40)]
+    private var layout: CardLayout {
+        CardLayout(rawValue: layoutRaw) ?? .quad
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 30) {
                     topRow
+
+                    if showSearch {
+                        searchRow
+                    }
 
                     TagBar(tags: store.tagCounts, selected: $store.selectedTag)
 
@@ -175,25 +276,12 @@ struct NotesView: View {
                     }
 
                     if !store.isLoading && store.visibleMemos.isEmpty && store.errorMessage == nil {
-                        Text("Bu görünümde not yok.")
+                        Text(store.searchText.isEmpty ? "Bu görünümde not yok." : "Aramayla eşleşen not yok.")
                             .font(.title3)
                             .foregroundStyle(Theme.text.opacity(0.6))
                     }
 
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 40) {
-                        ForEach(store.visibleMemos) { memo in
-                            Button {
-                                selectedMemo = memo
-                            } label: {
-                                NoteCard(
-                                    memo: memo,
-                                    thumbnailURL: memo.imageAttachments.first.flatMap { store.imageURL(for: $0) }
-                                )
-                            }
-                            .buttonStyle(NoteCardButtonStyle())
-                        }
-                    }
-                    .focusSection()
+                    grid
                 }
                 .padding(60)
             }
@@ -206,13 +294,7 @@ struct NotesView: View {
                 }
             }
             .task {
-                // Refresh now, then every 10 seconds while the app is open.
-                while !Task.isCancelled {
-                    if !store.isLoading {
-                        await store.load()
-                    }
-                    try? await Task.sleep(nanoseconds: 10_000_000_000)
-                }
+                await refreshLoop()
             }
             .fullScreenCover(isPresented: $showSettings) {
                 SettingsView(
@@ -224,38 +306,123 @@ struct NotesView: View {
                 NoteDetailView(
                     memo: memo,
                     imageURLs: memo.imageAttachments.compactMap { store.imageURL(for: $0) },
+                    author: store.author(for: memo),
                     onSaveContent: { newContent in
                         await store.saveContent(memo, content: newContent)
                     }
                 )
             }
+            .alert("Not silinsin mi?", isPresented: deleteAlertBinding) {
+                Button("Sil", role: .destructive) {
+                    if let memo = memoToDelete {
+                        Task { await store.deleteMemo(memo) }
+                    }
+                    memoToDelete = nil
+                }
+                Button("Vazgeç", role: .cancel) {
+                    memoToDelete = nil
+                }
+            } message: {
+                Text("Bu not kalıcı olarak silinecek.")
+            }
         }
     }
 
-    /// Refresh and Settings sit directly left of the source tabs on the same row,
-    /// so one swipe left from the first tab reaches them.
+    /// Loads now, then every 10 seconds while the app is open.
+    private func refreshLoop() async {
+        while !Task.isCancelled {
+            if !store.isLoading {
+                await store.load()
+            }
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
+        }
+    }
+
+    private var deleteAlertBinding: Binding<Bool> {
+        Binding(
+            get: { memoToDelete != nil },
+            set: { if !$0 { memoToDelete = nil } }
+        )
+    }
+
     private var topRow: some View {
         HStack(alignment: .center, spacing: 20) {
+            AvatarView(source: store.myAuthor?.avatar ?? .placeholder, size: 60)
+
             SourceBar(sources: store.sources, selected: store.source) { source in
                 Task { await store.select(source) }
             }
 
-            Button {
-                Task { await store.load() }
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 26, weight: .semibold))
+            iconButton("magnifyingglass") {
+                showSearch.toggle()
             }
-            .buttonStyle(ChipButtonStyle())
+            iconButton(layout.iconName) {
+                layoutRaw = layout.next.rawValue
+            }
+            iconButton("arrow.clockwise") {
+                Task { await store.load() }
+            }
+            iconButton("gearshape") {
+                showSettings = true
+            }
+        }
+    }
+
+    private func iconButton(_ systemName: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 26, weight: .semibold))
+        }
+        .buttonStyle(ChipButtonStyle())
+    }
+
+    /// Live search: the grid updates with every typed letter.
+    private var searchRow: some View {
+        HStack(spacing: 20) {
+            TextField("Notlarda ara", text: $store.searchText)
+                .font(.system(size: 28))
+                .padding(.horizontal, 24)
+                .padding(.vertical, 14)
+                .overlay(Capsule().strokeBorder(Theme.text.opacity(0.4), lineWidth: 1))
 
             Button {
-                showSettings = true
+                store.searchText = ""
+                showSearch = false
             } label: {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 26, weight: .semibold))
+                Label("Kapat", systemImage: "xmark")
             }
             .buttonStyle(ChipButtonStyle())
         }
+    }
+
+    private var grid: some View {
+        LazyVGrid(
+            columns: Array(repeating: GridItem(.flexible(), spacing: 40), count: layout.columns),
+            alignment: .leading,
+            spacing: 40
+        ) {
+            ForEach(store.visibleMemos) { memo in
+                Button {
+                    selectedMemo = memo
+                } label: {
+                    NoteCard(
+                        memo: memo,
+                        thumbnailURL: memo.imageAttachments.first.flatMap { store.imageURL(for: $0) },
+                        author: store.author(for: memo),
+                        layout: layout
+                    )
+                }
+                .buttonStyle(NoteCardButtonStyle())
+                .contextMenu {
+                    Button(role: .destructive) {
+                        memoToDelete = memo
+                    } label: {
+                        Label("Sil", systemImage: "trash")
+                    }
+                }
+            }
+        }
+        .focusSection()
     }
 }
 
@@ -367,8 +534,8 @@ enum MDKind: Equatable {
     case quote
     case code
     case divider
-    case space
     case task(done: Bool, index: Int)
+    case space
 
     var isSpace: Bool {
         if case .space = self { return true }
@@ -554,8 +721,14 @@ struct MarkdownView: View {
                 .padding(.vertical, compact ? 4 : 12)
 
         case .task(let done, let index):
-            TaskRow(text: block.text, done: done, index: index, compact: compact,
-                    bodySize: bodySize, onToggle: onToggle)
+            TaskRow(
+                text: block.text,
+                done: done,
+                index: index,
+                compact: compact,
+                bodySize: bodySize,
+                onToggle: onToggle
+            )
 
         case .space:
             Color.clear
@@ -690,59 +863,90 @@ struct TaskRow: View {
             TodoCheckbox(done: done, size: compact ? 26 : 40)
             Text(MarkdownParser.attributed(text))
                 .font(.system(size: bodySize))
-                .foregroundStyle(done ? Theme.text.opacity(0.5) : Color.white)
+                .foregroundStyle(done ? Theme.text.opacity(0.5) : Theme.text)
                 .strikethrough(done, color: Theme.text.opacity(0.6))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-// MARK: - Note card button style (no fill, no system plate)
+// MARK: - Note card
 
-struct NoteCardButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        NoteCardBody(configuration: configuration)
-    }
-}
-
-private struct NoteCardBody: View {
-    let configuration: ButtonStyleConfiguration
-    @Environment(\.isFocused) private var isFocused
+struct CardFooter: View {
+    let author: AuthorInfo
+    let date: Date
 
     var body: some View {
-        configuration.label
-            .scaleEffect(isFocused ? 1.04 : 1)
-            .shadow(color: .black.opacity(isFocused ? 0.45 : 0), radius: 24, y: 12)
-            .animation(.easeOut(duration: 0.18), value: isFocused)
+        HStack(spacing: 12) {
+            AvatarView(source: author.avatar, size: 34)
+            if !author.name.isEmpty {
+                Text(author.name)
+                    .font(.system(size: 20, weight: .semibold))
+            }
+            Text(date.formatted(date: .abbreviated, time: .shortened))
+                .font(.system(size: 18))
+                .foregroundStyle(Theme.text.opacity(0.6))
+        }
+        .lineLimit(1)
     }
 }
-
-// MARK: - Note card (all cards share the same size)
 
 struct NoteCard: View {
-    static let cardHeight: CGFloat = 560
-    static let imageHeight: CGFloat = 260
-
     let memo: Memo
     let thumbnailURL: URL?
+    let author: AuthorInfo
+    let layout: CardLayout
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: 24, style: .continuous)
+    }
+
+    /// Long notes fade out at the bottom of the text area.
+    private var isLong: Bool {
+        memo.content.count > 280
+    }
 
     var body: some View {
+        Group {
+            if layout == .tiles, let thumbnailURL {
+                tile(thumbnailURL)
+            } else {
+                standard
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: layout.cardHeight)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Theme.text, lineWidth: 1))
+    }
+
+    private var standard: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let thumbnailURL {
-                // Color.clear fixes the size; the image sits in an overlay so it cannot push the card bigger.
                 Color.clear
                     .frame(maxWidth: .infinity)
-                    .frame(height: Self.imageHeight)
+                    .frame(height: layout.imageHeight)
                     .overlay {
                         RemoteImage(url: thumbnailURL)
                     }
                     .clipped()
             }
 
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
                 MarkdownView(content: memo.content, compact: true)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .clipped()
+                    .overlay(alignment: .bottom) {
+                        if isLong {
+                            LinearGradient(
+                                colors: [Color.clear, Theme.background],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                            .frame(height: 110)
+                            .allowsHitTesting(false)
+                        }
+                    }
 
                 if !memo.tags.isEmpty {
                     Text(memo.tags.map { "#\($0)" }.joined(separator: "  "))
@@ -751,21 +955,87 @@ struct NoteCard: View {
                         .lineLimit(1)
                 }
 
-                Text(memo.date.formatted(date: .abbreviated, time: .shortened))
-                    .font(.system(size: 18))
-                    .foregroundStyle(Theme.text.opacity(0.45))
+                CardFooter(author: author, date: memo.date)
             }
             .padding(30)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .foregroundStyle(Theme.text)
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: Self.cardHeight)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(Theme.text, lineWidth: 1)
-        )
+    }
+
+    /// Photo-first tile: the image fills the card, footer sits on a dark fade at the bottom.
+    private func tile(_ url: URL) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            Color.clear
+                .overlay {
+                    RemoteImage(url: url)
+                }
+                .clipped()
+
+            LinearGradient(
+                colors: [Color.clear, Theme.background.opacity(0.92)],
+                startPoint: .center,
+                endPoint: .bottom
+            )
+
+            CardFooter(author: author, date: memo.date)
+                .padding(20)
+        }
+    }
+}
+
+// MARK: - Note editor
+
+struct NoteEditorView: View {
+    @State private var draft: String
+    let onSave: (String) async -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    init(text: String, onSave: @escaping (String) async -> Void) {
+        _draft = State(initialValue: text)
+        self.onSave = onSave
+    }
+
+    var body: some View {
+        ZStack {
+            Theme.background
+                .ignoresSafeArea()
+
+            VStack(alignment: .leading, spacing: 36) {
+                Text("Notu düzenle")
+                    .font(.system(size: 44, weight: .bold))
+
+                TextField("Not", text: $draft, axis: .vertical)
+                    .lineLimit(6...40)
+                    .font(.system(size: 28))
+                    .padding(24)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .strokeBorder(Theme.text.opacity(0.4), lineWidth: 1)
+                    )
+
+                HStack(spacing: 24) {
+                    Button {
+                        Task {
+                            await onSave(draft)
+                            dismiss()
+                        }
+                    } label: {
+                        Label("Kaydet", systemImage: "checkmark")
+                    }
+                    .buttonStyle(ChipButtonStyle())
+
+                    Button {
+                        dismiss()
+                    } label: {
+                        Label("İptal", systemImage: "xmark")
+                    }
+                    .buttonStyle(ChipButtonStyle())
+                }
+            }
+            .padding(120)
+        }
+        .foregroundStyle(Theme.text)
     }
 }
 
@@ -774,14 +1044,17 @@ struct NoteCard: View {
 struct NoteDetailView: View {
     let memo: Memo
     let imageURLs: [URL]
+    let author: AuthorInfo
     let onSaveContent: (String) async -> Bool
 
     @State private var content: String
+    @State private var showEditor = false
     @Environment(\.dismiss) private var dismiss
 
-    init(memo: Memo, imageURLs: [URL], onSaveContent: @escaping (String) async -> Bool) {
+    init(memo: Memo, imageURLs: [URL], author: AuthorInfo, onSaveContent: @escaping (String) async -> Bool) {
         self.memo = memo
         self.imageURLs = imageURLs
+        self.author = author
         self.onSaveContent = onSaveContent
         _content = State(initialValue: memo.content)
     }
@@ -817,6 +1090,12 @@ struct NoteDetailView: View {
             }
         }
         .foregroundStyle(Theme.text)
+        .fullScreenCover(isPresented: $showEditor) {
+            NoteEditorView(text: content) { newText in
+                content = newText
+                _ = await onSaveContent(newText)
+            }
+        }
         .onExitCommand { dismiss() }
     }
 
@@ -850,11 +1129,28 @@ struct NoteDetailView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center) {
-            Text(memo.date.formatted(date: .long, time: .shortened))
-                .font(.system(size: 26, weight: .medium))
-                .foregroundStyle(Theme.text.opacity(0.7))
+        HStack(alignment: .center, spacing: 20) {
+            AvatarView(source: author.avatar, size: 56)
+
+            VStack(alignment: .leading, spacing: 4) {
+                if !author.name.isEmpty {
+                    Text(author.name)
+                        .font(.system(size: 28, weight: .semibold))
+                }
+                Text(memo.date.formatted(date: .long, time: .shortened))
+                    .font(.system(size: 22, weight: .medium))
+                    .foregroundStyle(Theme.text.opacity(0.7))
+            }
+
             Spacer()
+
+            Button {
+                showEditor = true
+            } label: {
+                Label("Düzenle", systemImage: "pencil")
+            }
+            .buttonStyle(ChipButtonStyle())
+
             Button {
                 dismiss()
             } label: {
