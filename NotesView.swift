@@ -250,13 +250,10 @@ struct NotesView: View {
     @State private var showSettings = false
     @State private var showSearch = false
     @State private var showTools = false
+    @State private var toolsToken = 0
     @State private var selectedMemo: Memo?
     @State private var memoToDelete: Memo?
     @AppStorage("cardLayout") private var layoutRaw: String = CardLayout.quad.rawValue
-    @AppStorage("pinnedMemoIDs") private var pinnedMemoIDsRaw: String = ""
-    private var pinnedMemoIDs: Set<String> {
-        Set(pinnedMemoIDsRaw.split(separator: "|").map(String.init))
-    }
 
     private var layout: CardLayout {
         CardLayout(rawValue: layoutRaw) ?? .quad
@@ -317,33 +314,20 @@ struct NotesView: View {
                     }
                 )
             }
-            .alert("Not silinsin mi?", isPresented: deleteAlertBinding) {
-                Button("Sil", role: .destructive) {
-                    if let memo = memoToDelete {
-                        Task { await store.deleteMemo(memo) }
+            .confirmationDialog("Not", isPresented: deleteAlertBinding, titleVisibility: .visible) {
+                if let memo = memoToDelete {
+                    Button(memo.isPinned ? "Pinlemeyi kaldır" : "Pinle") {
+                        Task { await store.togglePin(memo) }
+                        memoToDelete = nil
                     }
-                    memoToDelete = nil
+                    Button("Sil", role: .destructive) {
+                        Task { await store.deleteMemo(memo) }
+                        memoToDelete = nil
+                    }
                 }
                 Button("Vazgeç", role: .cancel) {
                     memoToDelete = nil
                 }
-            } message: {
-                Text("Bu not kalıcı olarak silinecek.")
-            }
-        }
-        .task(id: showTools) {
-            guard showTools else { return }
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
-            withAnimation(.easeInOut(duration: 0.2)) {
-                showTools = false
-                showSearch = false
-            }
-        }
-        .task(id: showSearch) {
-            guard showSearch else { return }
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
-            withAnimation(.easeInOut(duration: 0.2)) {
-                showSearch = false
             }
         }
     }
@@ -375,12 +359,15 @@ struct NotesView: View {
                 HStack(spacing: 20) {
                     iconButton("magnifyingglass") {
                         showSearch.toggle()
+                        touchTools()
                     }
                     iconButton(layout.iconName) {
                         layoutRaw = layout.next.rawValue
+                        touchTools()
                     }
                     iconButton("arrow.clockwise") {
                         Task { await store.load() }
+                        touchTools()
                     }
                     iconButton("gearshape") {
                         showSettings = true
@@ -393,16 +380,35 @@ struct NotesView: View {
                 withAnimation(.easeInOut(duration: 0.25)) {
                     showTools.toggle()
                 }
+                touchTools()
             } label: {
                 VStack(spacing: 6) {
                     AvatarView(source: store.myAuthor?.avatar ?? .placeholder, size: 60)
-                    Text(store.myAuthor?.name.isEmpty == false ? (store.myAuthor?.name ?? "") : "Profil")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Theme.text.opacity(0.85))
-                        .lineLimit(1)
+                    if let name = store.myAuthor?.name, !name.isEmpty {
+                        Text(name)
+                            .font(.system(size: 18, weight: .semibold))
+                            .lineLimit(1)
+                    }
                 }
             }
             .buttonStyle(NoteCardButtonStyle())
+        }
+        .task(id: toolsToken) {
+            await autoHideTools()
+        }
+    }
+
+    /// Restarts the 5-second auto-hide countdown whenever the tools are used.
+    private func touchTools() {
+        toolsToken += 1
+    }
+
+    private func autoHideTools() async {
+        guard showTools else { return }
+        try? await Task.sleep(nanoseconds: 5_000_000_000)
+        guard !Task.isCancelled, showTools else { return }
+        withAnimation(.easeInOut(duration: 0.25)) {
+            showTools = false
         }
     }
 
@@ -433,32 +439,20 @@ struct NotesView: View {
         }
     }
 
-    private func togglePin(_ memo: Memo) {
-        var ids = pinnedMemoIDs
-        if ids.contains(memo.id) { ids.remove(memo.id) } else { ids.insert(memo.id) }
-        pinnedMemoIDsRaw = ids.sorted().joined(separator: "|")
-    }
-
     private var grid: some View {
         LazyVGrid(
             columns: Array(repeating: GridItem(.flexible(), spacing: 40), count: layout.columns),
             alignment: .leading,
             spacing: 40
         ) {
-            ForEach(store.visibleMemos.sorted {
-                let lhs = pinnedMemoIDs.contains($0.id)
-                let rhs = pinnedMemoIDs.contains($1.id)
-                return lhs == rhs ? $0.date > $1.date : lhs && !rhs
-            }) { memo in
+            ForEach(store.visibleMemos) { memo in
                 NoteCard(
                     memo: memo,
                     thumbnailURL: memo.imageAttachments.first.flatMap { store.imageURL(for: $0) },
                     author: store.author(for: memo),
                     layout: layout,
-                    isPinned: pinnedMemoIDs.contains(memo.id),
                     onTap: { selectedMemo = memo },
-                    onTogglePin: { togglePin(memo) },
-                    onDelete: { memoToDelete = memo }
+                    onLongPress: { memoToDelete = memo }
                 )
             }
         }
@@ -912,22 +906,6 @@ struct TaskRow: View {
 
 // MARK: - Note card
 
-extension Memo {
-    /// The first Markdown heading is treated as the note title.
-    var displayTitle: String? {
-        for line in content.components(separatedBy: "\\n") {
-            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmed.isEmpty { continue }
-            if let match = trimmed.range(of: #"^#{1,6}\s+"#, options: .regularExpression) {
-                let value = String(trimmed[match.upperBound...]).trimmingCharacters(in: .whitespaces)
-                return value.isEmpty ? nil : value
-            }
-            return nil
-        }
-        return nil
-    }
-}
-
 struct CardFooter: View {
     let author: AuthorInfo
     let date: Date
@@ -947,15 +925,44 @@ struct CardFooter: View {
     }
 }
 
+// MARK: - Pinned colors and title helper
+
+enum PinPalette {
+    static let colors: [Color] = [
+        Color(hex: 0xFFB3BA), Color(hex: 0xFFDFBA), Color(hex: 0xFFFFBA), Color(hex: 0xBAFFC9),
+        Color(hex: 0xBAE1FF), Color(hex: 0xE0BBE4), Color(hex: 0xC9C9FF), Color(hex: 0xFFD6E8)
+    ]
+
+    /// Stable per note: the same note always gets the same color.
+    static func color(for name: String) -> Color {
+        let sum = name.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }
+        return colors[sum % colors.count]
+    }
+}
+
+extension MarkdownSource {
+    /// Splits the first heading (if any) from the rest of the note.
+    static func splitTitle(_ raw: String) -> (title: String?, body: String) {
+        var lines = clean(raw).components(separatedBy: "\n")
+        guard let index = lines.firstIndex(where: {
+            $0.trimmingCharacters(in: .whitespaces).range(of: #"^#{1,6}\s+"#, options: .regularExpression) != nil
+        }) else {
+            return (nil, lines.joined(separator: "\n"))
+        }
+        let heading = lines[index].trimmingCharacters(in: .whitespaces)
+        let title = heading.replacingOccurrences(of: #"^#{1,6}\s+"#, with: "", options: .regularExpression)
+        lines.remove(at: index)
+        return (title, lines.joined(separator: "\n"))
+    }
+}
+
 struct NoteCard: View {
     let memo: Memo
     let thumbnailURL: URL?
     let author: AuthorInfo
     let layout: CardLayout
-    let isPinned: Bool
     let onTap: () -> Void
-    let onTogglePin: () -> Void
-    let onDelete: () -> Void
+    let onLongPress: () -> Void
 
     @FocusState private var isFocused: Bool
 
@@ -963,9 +970,18 @@ struct NoteCard: View {
         RoundedRectangle(cornerRadius: 24, style: .continuous)
     }
 
+    /// With a photo, the heading moves onto the photo; without one it stays in the text.
+    private var titleText: String? {
+        thumbnailURL == nil ? nil : MarkdownSource.splitTitle(memo.content).title
+    }
+
+    private var bodyText: String {
+        thumbnailURL == nil ? memo.content : MarkdownSource.splitTitle(memo.content).body
+    }
+
     /// Long notes fade out toward the bottom of the text area.
     private var isLong: Bool {
-        memo.content.count > 280
+        bodyText.count > 280
     }
 
     /// Fixed height for the text area, so a long note can never push the author/date/tag rows out of the card.
@@ -975,7 +991,15 @@ struct NoteCard: View {
         let footerHeight: CGFloat = 34
         let blankHeight: CGFloat = 34
         let verticalPadding: CGFloat = 60
-        return max(100, layout.cardHeight - imageHeight - verticalPadding - footerHeight - blankHeight - tagsHeight)
+        return max(120, layout.cardHeight - imageHeight - verticalPadding - footerHeight - blankHeight - tagsHeight)
+    }
+
+    private var borderColor: Color {
+        memo.isPinned ? PinPalette.color(for: memo.name) : Theme.text
+    }
+
+    private var borderWidth: CGFloat {
+        memo.isPinned ? 3 : 1
     }
 
     var body: some View {
@@ -989,7 +1013,7 @@ struct NoteCard: View {
         .frame(maxWidth: .infinity)
         .frame(height: layout.cardHeight)
         .clipShape(shape)
-        .overlay(shape.strokeBorder(isPinned ? pastelPinColor : Theme.text.opacity(0.55), lineWidth: isPinned ? 5 : 1))
+        .overlay(shape.strokeBorder(borderColor, lineWidth: borderWidth))
         .scaleEffect(isFocused ? 1.04 : 1)
         .shadow(color: .black.opacity(isFocused ? 0.45 : 0), radius: 24, y: 12)
         .animation(.easeOut(duration: 0.18), value: isFocused)
@@ -998,54 +1022,24 @@ struct NoteCard: View {
         .onTapGesture {
             onTap()
         }
-        .contextMenu {
-            Button {
-                onTogglePin()
-            } label: {
-                Label(isPinned ? "Sabitlemeyi kaldır" : "Notu sabitle", systemImage: isPinned ? "pin.slash" : "pin")
-            }
-            Button(role: .destructive, action: onDelete) {
-                Label("Sil", systemImage: "trash")
-            }
+        .onLongPressGesture(minimumDuration: 0.6) {
+            onLongPress()
         }
     }
 
     private var standard: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let thumbnailURL {
-                ZStack(alignment: .topLeading) {
-                    RemoteImage(url: thumbnailURL, contentMode: .fill)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: layout.imageHeight)
-                        .clipped()
-
-                    LinearGradient(
-                        colors: [Theme.background.opacity(0.82), .clear],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-
-                    if let title = memo.displayTitle {
-                        Text(title)
-                            .font(.system(size: 30, weight: .bold))
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                            .padding(28)
-                            .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
-                    }
-                }
-                .frame(height: layout.imageHeight)
-                .clipped()
+                photoHeader(thumbnailURL)
             }
 
             VStack(alignment: .leading, spacing: 0) {
-                MarkdownView(content: (thumbnailURL != nil && memo.displayTitle != nil) ? memo.content.replacingOccurrences(of: #"^\s*#{1,6}\s+[^\n]*(?:\n|$)"#, with: "", options: .regularExpression) : memo.content, compact: true)
+                MarkdownView(content: bodyText, compact: true)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .frame(height: textAreaHeight, alignment: .topLeading)
                     .clipped()
                     .overlay(alignment: .bottom) {
                         if isLong {
-                            // Fully transparent at the top of the fade, fully background-colored at the bottom.
                             LinearGradient(
                                 colors: [Color.clear, Theme.background],
                                 startPoint: .top,
@@ -1063,16 +1057,54 @@ struct NoteCard: View {
                 CardFooter(author: author, date: memo.date)
 
                 if !memo.tags.isEmpty {
-                    Text(memo.tags.map { "#\($0)" }.joined(separator: "  "))
-                        .font(.system(size: 20, weight: .medium))
-                        .foregroundStyle(Theme.text.opacity(0.6))
-                        .lineLimit(1)
-                        .padding(.top, 8)
+                    tagsLine
                 }
             }
             .padding(30)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+    }
+
+    private var tagsLine: some View {
+        Text(memo.tags.map { "#\($0)" }.joined(separator: "  "))
+            .font(.system(size: 20, weight: .medium))
+            .foregroundStyle(Theme.text.opacity(0.6))
+            .lineLimit(1)
+            .padding(.top, 8)
+    }
+
+    private func photoHeader(_ url: URL) -> some View {
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: layout.imageHeight)
+            .overlay {
+                RemoteImage(url: url)
+            }
+            .overlay(alignment: .top) {
+                if let title = titleText {
+                    titleOverlay(title)
+                }
+            }
+            .clipped()
+    }
+
+    /// Heading shown on top of the photo, over a dark fade.
+    private func titleOverlay(_ title: String) -> some View {
+        Text(MarkdownParser.attributed(title))
+            .font(.system(size: 30, weight: .bold))
+            .lineLimit(2)
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, 30)
+            .padding(.top, 24)
+            .padding(.bottom, 56)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                LinearGradient(
+                    colors: [Theme.background.opacity(0.85), Color.clear],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
     }
 
     /// Photo-first tile: the image fills the card, footer sits on a dark fade at the bottom.
@@ -1092,30 +1124,39 @@ struct NoteCard: View {
 
             CardFooter(author: author, date: memo.date)
                 .padding(20)
-
-            if let title = memo.displayTitle {
-                VStack {
-                    Text(title)
-                        .font(.system(size: 30, weight: .bold))
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(22)
-                    Spacer()
-                }
-                .background(LinearGradient(colors: [Theme.background.opacity(0.8), .clear], startPoint: .top, endPoint: .bottom))
+        }
+        .overlay(alignment: .top) {
+            if let title = titleText {
+                titleOverlay(title)
             }
         }
     }
+}
 
-    private var pastelPinColor: Color {
-        let palette: [Color] = [
-            Color(hex: 0xF4B8C8), Color(hex: 0xB9DCCB), Color(hex: 0xB9D3F2),
-            Color(hex: 0xF2D39B), Color(hex: 0xD5C1EF), Color(hex: 0xF0C6A8),
-            Color(hex: 0xB8E1E8)
-        ]
-        let stableHash = memo.id.utf8.reduce(0) { (($0 &* 31) &+ Int($1)) & 0x7fffffff }
-        let index = stableHash % palette.count
-        return palette[index]
+// MARK: - Image viewer
+
+struct ViewerItem: Identifiable {
+    let url: URL
+    var id: String { url.absoluteString }
+}
+
+struct ImageViewer: View {
+    let url: URL
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            RemoteImage(url: url, contentMode: .fit)
+                .padding(40)
+        }
+        .focusable()
+        .onTapGesture {
+            dismiss()
+        }
+        .onExitCommand {
+            dismiss()
+        }
     }
 }
 
@@ -1128,7 +1169,7 @@ struct NoteDetailView: View {
     let onSaveContent: (String) async -> Bool
 
     @State private var content: String
-    @State private var expandedImage: URL?
+    @State private var viewerImage: ViewerItem?
     @Environment(\.dismiss) private var dismiss
 
     init(memo: Memo, imageURLs: [URL], author: AuthorInfo, onSaveContent: @escaping (String) async -> Bool) {
@@ -1150,21 +1191,28 @@ struct NoteDetailView: View {
                     MarkdownView(content: content, onToggle: { toggleTask($0) })
 
                     if !imageURLs.isEmpty {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 525, maximum: 525), spacing: 20)], spacing: 20) {
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: 420), spacing: 32)],
+                            alignment: .leading,
+                            spacing: 32
+                        ) {
                             ForEach(imageURLs, id: \.self) { url in
-                                Button {
-                                    expandedImage = url
-                                } label: {
-                                    RemoteImage(url: url, contentMode: .fill)
-                                        .frame(width: 525, height: 375)
-                                        .clipped()
-                                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                                .strokeBorder(Theme.text.opacity(0.24), lineWidth: 0.7)
-                                        )
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                                        .fill(Theme.card.opacity(0.35))
+                                    RemoteImage(url: url, contentMode: .fit)
+                                        .padding(16)
                                 }
-                                .buttonStyle(.plain)
+                                .frame(height: 340)
+                                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                                        .strokeBorder(Theme.text.opacity(0.3), lineWidth: 1)
+                                )
+                                .focusable()
+                                .onTapGesture {
+                                    viewerImage = ViewerItem(url: url)
+                                }
                             }
                         }
                     }
@@ -1175,36 +1223,13 @@ struct NoteDetailView: View {
                 }
                 .frame(maxWidth: 1400, alignment: .leading)
                 .padding(.horizontal, 120)
-                .padding(.top, 160)
-                .padding(.bottom, 90)
+                .padding(.vertical, 90)
                 .frame(maxWidth: .infinity)
             }
         }
         .foregroundStyle(Theme.text)
-        .fullScreenCover(isPresented: Binding(
-            get: { expandedImage != nil },
-            set: { isPresented in
-                if !isPresented { expandedImage = nil }
-            }
-        )) {
-            ZStack {
-                Color.black.ignoresSafeArea()
-                if let url = expandedImage {
-                    RemoteImage(url: url, contentMode: .fit)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .padding(40)
-                }
-                VStack {
-                    HStack {
-                        Spacer()
-                        Button("Kapat") { expandedImage = nil }
-                            .buttonStyle(ChipButtonStyle())
-                    }
-                    Spacer()
-                }
-                .padding(40)
-            }
-            .onExitCommand { expandedImage = nil }
+        .fullScreenCover(item: $viewerImage) { item in
+            ImageViewer(url: item.url)
         }
         .onExitCommand { dismiss() }
     }

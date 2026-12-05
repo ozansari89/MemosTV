@@ -40,9 +40,11 @@ struct AuthorInfo {
 }
 
 extension Memo {
-    func replacingContent(_ newContent: String) -> Memo {
-        Memo(name: name, creator: creator, content: newContent, visibility: visibility,
-             space: space, attachments: attachments, createTime: createTime, updateTime: updateTime)
+    /// Copy with new content and/or pinned state (Memo fields are immutable).
+    func copy(content newContent: String? = nil, pinned newPinned: Bool? = nil) -> Memo {
+        Memo(name: name, creator: creator, content: newContent ?? content, visibility: visibility,
+             space: space, attachments: attachments, createTime: createTime, updateTime: updateTime,
+             pinned: newPinned ?? pinned)
     }
 }
 
@@ -67,7 +69,9 @@ final class NotesStore: ObservableObject {
 
     /// Newest first, filtered by tag and by the search text (live, while typing).
     var visibleMemos: [Memo] {
-        var result = memos.sorted { $0.date > $1.date }
+        var result = memos.sorted { lhs, rhs in
+            lhs.isPinned != rhs.isPinned ? lhs.isPinned : lhs.date > rhs.date
+        }
         if let tag = selectedTag {
             result = result.filter { $0.tags.contains(tag) }
         }
@@ -165,7 +169,7 @@ final class NotesStore: ObservableObject {
             let client = try MemosClient(serverURL: server, token: token)
             try await client.updateMemoContent(name: memo.name, content: content)
             if let index = memos.firstIndex(where: { $0.name == memo.name }) {
-                memos[index] = memos[index].replacingContent(content)
+                memos[index] = memos[index].copy(content: content)
             }
             return true
         } catch {
@@ -183,6 +187,21 @@ final class NotesStore: ObservableObject {
             memos.removeAll { $0.name == memo.name }
         } catch {
             errorMessage = "Not silinemedi: \(error.localizedDescription)"
+        }
+    }
+
+    /// Pins or unpins a memo on the server and updates the list.
+    func togglePin(_ memo: Memo) async {
+        guard let server = AppConfig.serverURL, let token = AppConfig.token else { return }
+        let newValue = !memo.isPinned
+        do {
+            let client = try MemosClient(serverURL: server, token: token)
+            try await client.updateMemoPinned(name: memo.name, pinned: newValue)
+            if let index = memos.firstIndex(where: { $0.name == memo.name }) {
+                memos[index] = memos[index].copy(pinned: newValue)
+            }
+        } catch {
+            errorMessage = "Pin değiştirilemedi: \(error.localizedDescription)"
         }
     }
 

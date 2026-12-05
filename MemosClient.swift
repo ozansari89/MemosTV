@@ -135,6 +135,17 @@ struct MemosClient {
         )
     }
 
+    /// Pins or unpins a memo. PATCH /api/memos/{id}?updateMask=pinned
+    func updateMemoPinned(name: String, pinned: Bool) async throws {
+        let body = try JSONEncoder().encode(["pinned": pinned])
+        _ = try await send(
+            "PATCH",
+            "api/memos/\(memoID(name))",
+            query: [URLQueryItem(name: "updateMask", value: "pinned")],
+            body: body
+        )
+    }
+
     /// Deletes a memo. DELETE /api/memos/{id}
     func deleteMemo(name: String) async throws {
         _ = try await send("DELETE", "api/memos/\(memoID(name))")

@@ -14,12 +14,15 @@ struct Memo: Decodable, Identifiable, Hashable {
     let attachments: [Attachment]?
     let createTime: String?
     let updateTime: String?
+    let pinned: Bool?
 
     var id: String { name }
 
     var imageAttachments: [Attachment] {
         (attachments ?? []).filter { $0.isImage }
     }
+
+    var isPinned: Bool { pinned ?? false }
 
     var date: Date {
         Memo.parseDate(createTime) ?? .distantPast
