@@ -1,0 +1,116 @@
+import Foundation
+
+/// Which set of notes is shown: my own, Explore (others' public notes), or a space.
+enum NotesSource: Hashable, Identifiable {
+    case mine
+    case explore
+    case space(Space)
+
+    var id: String {
+        switch self {
+        case .mine: return "mine"
+        case .explore: return "explore"
+        case .space(let space): return space.name
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .mine: return "Notlarım"
+        case .explore: return "Explore"
+        case .space(let space): return space.displayTitle
+        }
+    }
+}
+
+@MainActor
+final class NotesStore: ObservableObject {
+    @Published private(set) var memos: [Memo] = []
+    @Published private(set) var spaces: [Space] = []
+    @Published private(set) var source: NotesSource = .mine
+    @Published var selectedTag: String?
+    @Published private(set) var isLoading = false
+    @Published private(set) var errorMessage: String?
+
+    private var currentUser: String?
+
+    var sources: [NotesSource] {
+        [.mine, .explore] + spaces.map { NotesSource.space($0) }
+    }
+
+    /// Newest first (tarih sırası), filtered by the selected tag.
+    var visibleMemos: [Memo] {
+        let sorted = memos.sorted { $0.date > $1.date }
+        guard let tag = selectedTag else { return sorted }
+        return sorted.filter { $0.tags.contains(tag) }
+    }
+
+    /// Most used first. Ties are sorted alphabetically.
+    var tagCounts: [TagCount] {
+        var counts: [String: Int] = [:]
+        for memo in memos {
+            for tag in memo.tags {
+                counts[tag, default: 0] += 1
+            }
+        }
+        return counts
+            .map { TagCount(tag: $0.key, count: $0.value) }
+            .sorted { lhs, rhs in
+                lhs.count != rhs.count ? lhs.count > rhs.count : lhs.tag < rhs.tag
+            }
+    }
+
+    func select(_ newSource: NotesSource) async {
+        guard newSource != source else { return }
+        source = newSource
+        selectedTag = nil
+        await load()
+    }
+
+    /// Used after settings change: forget the old user and reload everything.
+    func reload() async {
+        currentUser = nil
+        await load()
+    }
+
+    func load() async {
+        guard let server = AppConfig.serverURL, let token = AppConfig.token else {
+            errorMessage = "Bağlantı ayarlı değil."
+            return
+        }
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+
+        do {
+            let client = try MemosClient(serverURL: server, token: token)
+            if currentUser == nil {
+                currentUser = try await client.fetchCurrentUser()
+            }
+            // Spaces are optional for the main list, so a failure here is not fatal.
+            if let fetched = try? await client.fetchSpaces() {
+                spaces = fetched
+            }
+            memos = try await client.fetchAllMemos(filter: makeFilter(for: source))
+
+            if let tag = selectedTag, !tagCounts.contains(where: { $0.tag == tag }) {
+                selectedTag = nil
+            }
+        } catch {
+            errorMessage = "Notlar yüklenemedi: \(error.localizedDescription)"
+        }
+    }
+
+    private func makeFilter(for source: NotesSource) -> String? {
+        let me = currentUser ?? ""
+        switch source {
+        case .mine:
+            return "creator == \"\(me)\""
+        case .explore:
+            // Public or protected notes written by someone else.
+            return "(visibility == \"PUBLIC\" || visibility == \"PROTECTED\") && creator != \"\(me)\""
+        case .space(let space):
+            return "space == \"\(space.name)\""
+        }
+    }
+}

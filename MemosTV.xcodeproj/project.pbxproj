@@ -1,0 +1,230 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		34A6DDC2D2C1996EAD9D24E1 /* NotesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DFCE7BF55060DF58AF369FA /* NotesStore.swift */; };
+		B239B0C9E474D2DB596771A9 /* MemosTVApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0220BA99EF3CA7ABD0ECB741 /* MemosTVApp.swift */; };
+		C53FE701655DE1D98A9D1C7E /* NotesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79BD71BC830FCC9FEA372687 /* NotesView.swift */; };
+		E64506B02A811191046FF3CF /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F02F5F5C6A33AB2D897E3A9F /* SettingsView.swift */; };
+		EB69D6A93ADE27FAF057CB5C /* MemosClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6FE0BAFCB0AA4BC6E331B46 /* MemosClient.swift */; };
+		F61E5F4E1C109E27A11693FB /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67DD7666F620B6BA6684C585 /* Models.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		0220BA99EF3CA7ABD0ECB741 /* MemosTVApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemosTVApp.swift; sourceTree = "<group>"; };
+		2029A639DD8022543C17416B /* MemosTV.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MemosTV.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		67DD7666F620B6BA6684C585 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		770C5B730A8FBE3C009C5372 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		79BD71BC830FCC9FEA372687 /* NotesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotesView.swift; sourceTree = "<group>"; };
+		9DFCE7BF55060DF58AF369FA /* NotesStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotesStore.swift; sourceTree = "<group>"; };
+		E6FE0BAFCB0AA4BC6E331B46 /* MemosClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemosClient.swift; sourceTree = "<group>"; };
+		F02F5F5C6A33AB2D897E3A9F /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		7CC421A1DDB28E78FC2224AF /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		518DA81DB9B99529C0C0AEBE = {
+			isa = PBXGroup;
+			children = (
+				0220BA99EF3CA7ABD0ECB741 /* MemosTVApp.swift */,
+				67DD7666F620B6BA6684C585 /* Models.swift */,
+				E6FE0BAFCB0AA4BC6E331B46 /* MemosClient.swift */,
+				9DFCE7BF55060DF58AF369FA /* NotesStore.swift */,
+				79BD71BC830FCC9FEA372687 /* NotesView.swift */,
+				F02F5F5C6A33AB2D897E3A9F /* SettingsView.swift */,
+				770C5B730A8FBE3C009C5372 /* Info.plist */,
+				547D009064F7C3F13BEF3460 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		547D009064F7C3F13BEF3460 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				2029A639DD8022543C17416B /* MemosTV.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		C4ED9B70023487512EA475CF /* MemosTV */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D5F4D3356C08F1D02E94934B /* Build configuration list for PBXNativeTarget "MemosTV" */;
+			buildPhases = (
+				7A70D71C385290AF96BF1031 /* Sources */,
+				7CC421A1DDB28E78FC2224AF /* Frameworks */,
+				F964B4AC93F8CB0399137DF2 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MemosTV;
+			productName = MemosTV;
+			productReference = 2029A639DD8022543C17416B /* MemosTV.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		46F86FAA6BBF9AC94A7E4595 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = 9EBC893F3F7384400E8E9AF0 /* Build configuration list for PBXProject "MemosTV" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 518DA81DB9B99529C0C0AEBE;
+			productRefGroup = 547D009064F7C3F13BEF3460 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				C4ED9B70023487512EA475CF /* MemosTV */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		F964B4AC93F8CB0399137DF2 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		7A70D71C385290AF96BF1031 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B239B0C9E474D2DB596771A9 /* MemosTVApp.swift in Sources */,
+				F61E5F4E1C109E27A11693FB /* Models.swift in Sources */,
+				EB69D6A93ADE27FAF057CB5C /* MemosClient.swift in Sources */,
+				34A6DDC2D2C1996EAD9D24E1 /* NotesStore.swift in Sources */,
+				C53FE701655DE1D98A9D1C7E /* NotesView.swift in Sources */,
+				E64506B02A811191046FF3CF /* SettingsView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		0DD86BB7E8E7E1EB1BBF1AEA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		37D138AEB6C6C5C12DE924AF /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 2FEHRJ5EAM;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ozan.memostv;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = appletvos;
+				SUPPORTED_PLATFORMS = "appletvos appletvsimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG SWIFT_PACKAGE_DEBUG";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 3;
+				TVOS_DEPLOYMENT_TARGET = 17.0;
+			};
+			name = Debug;
+		};
+		4AF35CA019638BAC537FA8C5 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 2FEHRJ5EAM;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ozan.memostv;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = appletvos;
+				SUPPORTED_PLATFORMS = "appletvos appletvsimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 3;
+				TVOS_DEPLOYMENT_TARGET = 17.0;
+			};
+			name = Release;
+		};
+		62DB167AD1FF35F6D337AD5A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		9EBC893F3F7384400E8E9AF0 /* Build configuration list for PBXProject "MemosTV" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				62DB167AD1FF35F6D337AD5A /* Debug */,
+				0DD86BB7E8E7E1EB1BBF1AEA /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D5F4D3356C08F1D02E94934B /* Build configuration list for PBXNativeTarget "MemosTV" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				37D138AEB6C6C5C12DE924AF /* Debug */,
+				4AF35CA019638BAC537FA8C5 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 46F86FAA6BBF9AC94A7E4595 /* Project object */;
+}
