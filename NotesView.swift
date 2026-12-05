@@ -913,6 +913,16 @@ struct NoteCard: View {
         memo.content.count > 280
     }
 
+    /// Fixed height for the text area, so a long note can never push the author/date/tag rows out of the card.
+    private var textAreaHeight: CGFloat {
+        let imageHeight: CGFloat = thumbnailURL == nil ? 0 : layout.imageHeight
+        let tagsHeight: CGFloat = memo.tags.isEmpty ? 0 : 40
+        let footerHeight: CGFloat = 34
+        let blankHeight: CGFloat = 34
+        let verticalPadding: CGFloat = 60
+        return max(120, layout.cardHeight - imageHeight - verticalPadding - footerHeight - blankHeight - tagsHeight)
+    }
+
     var body: some View {
         Group {
             if layout == .tiles, let thumbnailURL {
@@ -952,7 +962,8 @@ struct NoteCard: View {
 
             VStack(alignment: .leading, spacing: 0) {
                 MarkdownView(content: memo.content, compact: true)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .frame(height: textAreaHeight, alignment: .topLeading)
                     .clipped()
                     .overlay(alignment: .bottom) {
                         if isLong {
