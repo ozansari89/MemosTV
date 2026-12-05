@@ -1,4 +1,58 @@
 import SwiftUI
+import UIKit
+
+// MARK: - Image loading (Memos files require the Bearer token)
+
+final class AuthenticatedImageCache {
+    static let shared = AuthenticatedImageCache()
+    private let cache = NSCache<NSURL, UIImage>()
+
+    func image(for url: URL, token: String) async -> UIImage? {
+        if let cached = cache.object(forKey: url as NSURL) { return cached }
+
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+
+        guard let result = try? await URLSession.shared.data(for: request) else { return nil }
+        let (data, response) = result
+        guard let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode),
+              let image = UIImage(data: data) else { return nil }
+
+        cache.setObject(image, forKey: url as NSURL)
+        return image
+    }
+}
+
+struct RemoteImage: View {
+    let url: URL
+    var contentMode: ContentMode = .fill
+
+    @State private var image: UIImage?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: contentMode)
+            } else if failed {
+                Image(systemName: "photo")
+                    .font(.largeTitle)
+                    .foregroundStyle(.secondary)
+            } else {
+                ProgressView()
+            }
+        }
+        .task(id: url) {
+            image = await AuthenticatedImageCache.shared.image(for: url, token: AppConfig.token ?? "")
+            failed = (image == nil)
+        }
+    }
+}
+
+// MARK: - Notes screen
 
 struct NotesView: View {
     @StateObject private var store = NotesStore()
@@ -36,7 +90,10 @@ struct NotesView: View {
                             Button {
                                 selectedMemo = memo
                             } label: {
-                                NoteCard(memo: memo)
+                                NoteCard(
+                                    memo: memo,
+                                    thumbnailURL: memo.imageAttachments.first.flatMap { store.imageURL(for: $0) }
+                                )
                             }
                             .buttonStyle(.card)
                         }
@@ -58,7 +115,10 @@ struct NotesView: View {
                 )
             }
             .fullScreenCover(item: $selectedMemo) { memo in
-                NoteDetailView(memo: memo)
+                NoteDetailView(
+                    memo: memo,
+                    imageURLs: memo.imageAttachments.compactMap { store.imageURL(for: $0) }
+                )
             }
         }
     }
@@ -158,31 +218,43 @@ struct FilterChip: View {
 
 struct NoteCard: View {
     let memo: Memo
+    let thumbnailURL: URL?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(memo.content.trimmingCharacters(in: .whitespacesAndNewlines))
-                .font(.system(size: 26))
-                .lineLimit(9)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            Spacer(minLength: 0)
-
-            if !memo.tags.isEmpty {
-                Text(memo.tags.map { "#\($0)" }.joined(separator: "  "))
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+        VStack(alignment: .leading, spacing: 0) {
+            if let thumbnailURL {
+                RemoteImage(url: thumbnailURL)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 260)
+                    .clipped()
             }
 
-            Text(memo.date.formatted(date: .abbreviated, time: .shortened))
-                .font(.system(size: 18))
-                .foregroundStyle(.tertiary)
+            VStack(alignment: .leading, spacing: 16) {
+                Text(memo.content.trimmingCharacters(in: .whitespacesAndNewlines))
+                    .font(.system(size: 26))
+                    .lineLimit(thumbnailURL == nil ? 9 : 5)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Spacer(minLength: 0)
+
+                if !memo.tags.isEmpty {
+                    Text(memo.tags.map { "#\($0)" }.joined(separator: "  "))
+                        .font(.system(size: 20, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Text(memo.date.formatted(date: .abbreviated, time: .shortened))
+                    .font(.system(size: 18))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(30)
+            .frame(maxWidth: .infinity, minHeight: thumbnailURL == nil ? 320 : 240, alignment: .topLeading)
         }
-        .padding(30)
-        .frame(maxWidth: .infinity, minHeight: 320, alignment: .topLeading)
-        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(Color.white.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 }
 
@@ -190,34 +262,45 @@ struct NoteCard: View {
 
 struct NoteDetailView: View {
     let memo: Memo
+    let imageURLs: [URL]
+
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 40) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(memo.date.formatted(date: .long, time: .shortened))
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button {
-                        dismiss()
-                    } label: {
-                        Label("Kapat", systemImage: "xmark")
+        ZStack(alignment: .topLeading) {
+            Color.black.ignoresSafeArea()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 40) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(memo.date.formatted(date: .long, time: .shortened))
+                            .font(.title3)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button {
+                            dismiss()
+                        } label: {
+                            Label("Kapat", systemImage: "xmark")
+                        }
+                    }
+
+                    ForEach(imageURLs, id: \.self) { url in
+                        RemoteImage(url: url, contentMode: .fit)
+                            .frame(maxWidth: .infinity)
+                    }
+
+                    Text(renderedContent)
+                        .font(.system(size: 34))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if !memo.tags.isEmpty {
+                        Text(memo.tags.map { "#\($0)" }.joined(separator: "  "))
+                            .font(.title3)
+                            .foregroundStyle(.secondary)
                     }
                 }
-
-                Text(renderedContent)
-                    .font(.system(size: 34))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                if !memo.tags.isEmpty {
-                    Text(memo.tags.map { "#\($0)" }.joined(separator: "  "))
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
-                }
+                .padding(100)
             }
-            .padding(100)
         }
         .onExitCommand { dismiss() }
     }

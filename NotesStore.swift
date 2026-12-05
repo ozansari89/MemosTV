@@ -101,6 +101,14 @@ final class NotesStore: ObservableObject {
         }
     }
 
+    func imageURL(for attachment: Attachment) -> URL? {
+        guard let server = AppConfig.serverURL,
+              let client = try? MemosClient(serverURL: server, token: AppConfig.token ?? "") else {
+            return nil
+        }
+        return client.fileURL(for: attachment)
+    }
+
     private func makeFilter(for source: NotesSource) -> String? {
         let me = currentUser ?? ""
         switch source {

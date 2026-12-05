@@ -11,10 +11,15 @@ struct Memo: Decodable, Identifiable, Hashable {
     let content: String
     let visibility: String?
     let space: String?        // e.g. "spaces/team", nil when no space
+    let attachments: [Attachment]?
     let createTime: String?
     let updateTime: String?
 
     var id: String { name }
+
+    var imageAttachments: [Attachment] {
+        (attachments ?? []).filter { $0.isImage }
+    }
 
     var date: Date {
         Memo.parseDate(createTime) ?? .distantPast
@@ -55,6 +60,15 @@ struct Memo: Decodable, Identifiable, Hashable {
         let trimmed = value.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
         return isoFormatter.date(from: trimmed)
     }
+}
+
+struct Attachment: Decodable, Identifiable, Hashable {
+    let name: String          // e.g. "attachments/abc"
+    let filename: String?
+    let type: String?         // MIME type, e.g. "image/png"
+
+    var id: String { name }
+    var isImage: Bool { type?.hasPrefix("image/") == true }
 }
 
 struct Space: Decodable, Identifiable, Hashable {

@@ -34,6 +34,15 @@ struct MemosClient {
         self.token = token.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// URL of an attachment file on the server. Needs the Bearer header when loading.
+    func fileURL(for attachment: Attachment) -> URL {
+        var url = baseURL.appendingPathComponent("file").appendingPathComponent(attachment.name)
+        if let filename = attachment.filename, !filename.isEmpty {
+            url = url.appendingPathComponent(filename)
+        }
+        return url
+    }
+
     /// Generic GET for the unversioned Memos REST API (/api/...).
     private func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
         guard var components = URLComponents(url: baseURL.appendingPathComponent(path),
@@ -100,3 +109,4 @@ struct MemosClient {
         return all
     }
 }
+
