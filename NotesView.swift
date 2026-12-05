@@ -1406,13 +1406,6 @@ struct NoteDetailView: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: 20) {
-            Button {
-                dismiss()
-            } label: {
-                Label("Kapat", systemImage: "xmark")
-            }
-            .buttonStyle(ChipButtonStyle())
-
             AvatarView(source: author.avatar, size: 56)
 
             VStack(alignment: .leading, spacing: 4) {
@@ -1488,6 +1481,12 @@ struct NoteDetailView: View {
                 .focusable()
             }
         }
+        .padding(30)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(Theme.text.opacity(0.3), lineWidth: 1)
+        )
         .padding(.top, 24)
     }
 
