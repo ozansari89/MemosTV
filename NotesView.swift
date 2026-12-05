@@ -971,12 +971,11 @@ struct NoteCard: View {
     /// Fixed height for the text area, so a long note can never push the author/date/tag rows out of the card.
     private var textAreaHeight: CGFloat {
         let imageHeight: CGFloat = thumbnailURL == nil ? 0 : layout.imageHeight
-        let titleHeight: CGFloat = (thumbnailURL != nil && memo.displayTitle != nil) ? 70 : 0
         let tagsHeight: CGFloat = memo.tags.isEmpty ? 0 : 40
         let footerHeight: CGFloat = 34
         let blankHeight: CGFloat = 34
         let verticalPadding: CGFloat = 60
-        return max(100, layout.cardHeight - imageHeight - titleHeight - verticalPadding - footerHeight - blankHeight - tagsHeight)
+        return max(100, layout.cardHeight - imageHeight - verticalPadding - footerHeight - blankHeight - tagsHeight)
     }
 
     var body: some View {
@@ -1013,21 +1012,30 @@ struct NoteCard: View {
 
     private var standard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if thumbnailURL != nil, let title = memo.displayTitle {
-                Text(title)
-                    .font(.system(size: 30, weight: .bold))
-                    .lineLimit(2)
-                    .padding(.horizontal, 28)
-                    .padding(.vertical, 18)
-            }
             if let thumbnailURL {
-                Color.clear
-                    .frame(maxWidth: .infinity)
-                    .frame(height: layout.imageHeight)
-                    .overlay {
-                        RemoteImage(url: thumbnailURL)
+                ZStack(alignment: .topLeading) {
+                    RemoteImage(url: thumbnailURL, contentMode: .fill)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: layout.imageHeight)
+                        .clipped()
+
+                    LinearGradient(
+                        colors: [Theme.background.opacity(0.82), .clear],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+
+                    if let title = memo.displayTitle {
+                        Text(title)
+                            .font(.system(size: 30, weight: .bold))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .padding(28)
+                            .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
                     }
-                    .clipped()
+                }
+                .frame(height: layout.imageHeight)
+                .clipped()
             }
 
             VStack(alignment: .leading, spacing: 0) {
@@ -1142,16 +1150,19 @@ struct NoteDetailView: View {
                     MarkdownView(content: content, onToggle: { toggleTask($0) })
 
                     if !imageURLs.isEmpty {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 190, maximum: 230), spacing: 20)], spacing: 20) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 525, maximum: 525), spacing: 20)], spacing: 20) {
                             ForEach(imageURLs, id: \.self) { url in
                                 Button {
                                     expandedImage = url
                                 } label: {
                                     RemoteImage(url: url, contentMode: .fill)
-                                        .frame(width: 210, height: 150)
+                                        .frame(width: 525, height: 375)
                                         .clipped()
-                                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.text.opacity(0.2), lineWidth: 1))
+                                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                                .strokeBorder(Theme.text.opacity(0.24), lineWidth: 0.7)
+                                        )
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -1164,7 +1175,8 @@ struct NoteDetailView: View {
                 }
                 .frame(maxWidth: 1400, alignment: .leading)
                 .padding(.horizontal, 120)
-                .padding(.vertical, 90)
+                .padding(.top, 160)
+                .padding(.bottom, 90)
                 .frame(maxWidth: .infinity)
             }
         }
