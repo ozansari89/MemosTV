@@ -1013,7 +1013,7 @@ struct NoteCard: View {
 
     private var standard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let thumbnailURL, let title = memo.displayTitle {
+            if thumbnailURL != nil, let title = memo.displayTitle {
                 Text(title)
                     .font(.system(size: 30, weight: .bold))
                     .lineLimit(2)
@@ -1169,15 +1169,19 @@ struct NoteDetailView: View {
             }
         }
         .foregroundStyle(Theme.text)
-        .fullScreenCover(item: Binding(
-            get: { expandedImage.map(ExpandedImage.init(url:)) },
-            set: { expandedImage = $0?.url }
-        )) { item in
+        .fullScreenCover(isPresented: Binding(
+            get: { expandedImage != nil },
+            set: { isPresented in
+                if !isPresented { expandedImage = nil }
+            }
+        )) {
             ZStack {
                 Color.black.ignoresSafeArea()
-                RemoteImage(url: item.url, contentMode: .fit)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(40)
+                if let url = expandedImage {
+                    RemoteImage(url: url, contentMode: .fit)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(40)
+                }
                 VStack {
                     HStack {
                         Spacer()
