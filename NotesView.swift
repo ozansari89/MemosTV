@@ -249,6 +249,7 @@ struct NotesView: View {
     @StateObject private var store = NotesStore()
     @State private var showSettings = false
     @State private var showSearch = false
+    @State private var showTools = false
     @State private var selectedMemo: Memo?
     @State private var memoToDelete: Memo?
     @AppStorage("cardLayout") private var layoutRaw: String = CardLayout.quad.rawValue
@@ -347,24 +348,36 @@ struct NotesView: View {
 
     private var topRow: some View {
         HStack(alignment: .center, spacing: 20) {
-            AvatarView(source: store.myAuthor?.avatar ?? .placeholder, size: 60)
-
             SourceBar(sources: store.sources, selected: store.source) { source in
                 Task { await store.select(source) }
             }
 
-            iconButton("magnifyingglass") {
-                showSearch.toggle()
+            if showTools {
+                HStack(spacing: 20) {
+                    iconButton("magnifyingglass") {
+                        showSearch.toggle()
+                    }
+                    iconButton(layout.iconName) {
+                        layoutRaw = layout.next.rawValue
+                    }
+                    iconButton("arrow.clockwise") {
+                        Task { await store.load() }
+                    }
+                    iconButton("gearshape") {
+                        showSettings = true
+                    }
+                }
+                .transition(.move(edge: .trailing).combined(with: .opacity))
             }
-            iconButton(layout.iconName) {
-                layoutRaw = layout.next.rawValue
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    showTools.toggle()
+                }
+            } label: {
+                AvatarView(source: store.myAuthor?.avatar ?? .placeholder, size: 60)
             }
-            iconButton("arrow.clockwise") {
-                Task { await store.load() }
-            }
-            iconButton("gearshape") {
-                showSettings = true
-            }
+            .buttonStyle(NoteCardButtonStyle())
         }
     }
 
@@ -402,24 +415,14 @@ struct NotesView: View {
             spacing: 40
         ) {
             ForEach(store.visibleMemos) { memo in
-                Button {
-                    selectedMemo = memo
-                } label: {
-                    NoteCard(
-                        memo: memo,
-                        thumbnailURL: memo.imageAttachments.first.flatMap { store.imageURL(for: $0) },
-                        author: store.author(for: memo),
-                        layout: layout
-                    )
-                }
-                .buttonStyle(NoteCardButtonStyle())
-                .contextMenu {
-                    Button(role: .destructive) {
-                        memoToDelete = memo
-                    } label: {
-                        Label("Sil", systemImage: "trash")
-                    }
-                }
+                NoteCard(
+                    memo: memo,
+                    thumbnailURL: memo.imageAttachments.first.flatMap { store.imageURL(for: $0) },
+                    author: store.author(for: memo),
+                    layout: layout,
+                    onTap: { selectedMemo = memo },
+                    onLongPress: { memoToDelete = memo }
+                )
             }
         }
         .focusSection()
@@ -896,12 +899,16 @@ struct NoteCard: View {
     let thumbnailURL: URL?
     let author: AuthorInfo
     let layout: CardLayout
+    let onTap: () -> Void
+    let onLongPress: () -> Void
+
+    @FocusState private var isFocused: Bool
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: 24, style: .continuous)
     }
 
-    /// Long notes fade out at the bottom of the text area.
+    /// Long notes fade out toward the bottom of the text area.
     private var isLong: Bool {
         memo.content.count > 280
     }
@@ -918,6 +925,17 @@ struct NoteCard: View {
         .frame(height: layout.cardHeight)
         .clipShape(shape)
         .overlay(shape.strokeBorder(Theme.text, lineWidth: 1))
+        .scaleEffect(isFocused ? 1.04 : 1)
+        .shadow(color: .black.opacity(isFocused ? 0.45 : 0), radius: 24, y: 12)
+        .animation(.easeOut(duration: 0.18), value: isFocused)
+        .focusable()
+        .focused($isFocused)
+        .onTapGesture {
+            onTap()
+        }
+        .onLongPressGesture(minimumDuration: 0.6) {
+            onLongPress()
+        }
     }
 
     private var standard: some View {
@@ -932,30 +950,36 @@ struct NoteCard: View {
                     .clipped()
             }
 
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
                 MarkdownView(content: memo.content, compact: true)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .clipped()
                     .overlay(alignment: .bottom) {
                         if isLong {
+                            // Fully transparent at the top of the fade, fully background-colored at the bottom.
                             LinearGradient(
                                 colors: [Color.clear, Theme.background],
                                 startPoint: .top,
                                 endPoint: .bottom
                             )
-                            .frame(height: 110)
+                            .frame(height: 140)
                             .allowsHitTesting(false)
                         }
                     }
+
+                // One blank line between the faded text and the author/date row.
+                Color.clear
+                    .frame(height: 34)
+
+                CardFooter(author: author, date: memo.date)
 
                 if !memo.tags.isEmpty {
                     Text(memo.tags.map { "#\($0)" }.joined(separator: "  "))
                         .font(.system(size: 20, weight: .medium))
                         .foregroundStyle(Theme.text.opacity(0.6))
                         .lineLimit(1)
+                        .padding(.top, 8)
                 }
-
-                CardFooter(author: author, date: memo.date)
             }
             .padding(30)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -983,62 +1007,6 @@ struct NoteCard: View {
     }
 }
 
-// MARK: - Note editor
-
-struct NoteEditorView: View {
-    @State private var draft: String
-    let onSave: (String) async -> Void
-
-    @Environment(\.dismiss) private var dismiss
-
-    init(text: String, onSave: @escaping (String) async -> Void) {
-        _draft = State(initialValue: text)
-        self.onSave = onSave
-    }
-
-    var body: some View {
-        ZStack {
-            Theme.background
-                .ignoresSafeArea()
-
-            VStack(alignment: .leading, spacing: 36) {
-                Text("Notu düzenle")
-                    .font(.system(size: 44, weight: .bold))
-
-                TextField("Not", text: $draft, axis: .vertical)
-                    .lineLimit(6...40)
-                    .font(.system(size: 28))
-                    .padding(24)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .strokeBorder(Theme.text.opacity(0.4), lineWidth: 1)
-                    )
-
-                HStack(spacing: 24) {
-                    Button {
-                        Task {
-                            await onSave(draft)
-                            dismiss()
-                        }
-                    } label: {
-                        Label("Kaydet", systemImage: "checkmark")
-                    }
-                    .buttonStyle(ChipButtonStyle())
-
-                    Button {
-                        dismiss()
-                    } label: {
-                        Label("İptal", systemImage: "xmark")
-                    }
-                    .buttonStyle(ChipButtonStyle())
-                }
-            }
-            .padding(120)
-        }
-        .foregroundStyle(Theme.text)
-    }
-}
-
 // MARK: - Full note view (scrollable with the Siri Remote)
 
 struct NoteDetailView: View {
@@ -1048,7 +1016,6 @@ struct NoteDetailView: View {
     let onSaveContent: (String) async -> Bool
 
     @State private var content: String
-    @State private var showEditor = false
     @Environment(\.dismiss) private var dismiss
 
     init(memo: Memo, imageURLs: [URL], author: AuthorInfo, onSaveContent: @escaping (String) async -> Bool) {
@@ -1090,12 +1057,6 @@ struct NoteDetailView: View {
             }
         }
         .foregroundStyle(Theme.text)
-        .fullScreenCover(isPresented: $showEditor) {
-            NoteEditorView(text: content) { newText in
-                content = newText
-                _ = await onSaveContent(newText)
-            }
-        }
         .onExitCommand { dismiss() }
     }
 
@@ -1143,13 +1104,6 @@ struct NoteDetailView: View {
             }
 
             Spacer()
-
-            Button {
-                showEditor = true
-            } label: {
-                Label("Düzenle", systemImage: "pencil")
-            }
-            .buttonStyle(ChipButtonStyle())
 
             Button {
                 dismiss()
