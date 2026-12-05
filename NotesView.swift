@@ -315,7 +315,7 @@ struct NotesView: View {
                         await store.saveContent(memo, content: newContent)
                     },
                     loadComments: {
-                        await store.comments(for: memo)
+                        try await store.comments(for: memo)
                     }
                 )
             }
@@ -595,6 +595,11 @@ enum MDKind: Equatable {
         if case .space = self { return true }
         return false
     }
+
+    var isTask: Bool {
+        if case .task = self { return true }
+        return false
+    }
 }
 
 struct MDBlock: Identifiable {
@@ -716,6 +721,31 @@ enum MarkdownParser {
     }
 }
 
+// MARK: - Markdown: focus highlight
+
+struct FocusHighlight: ViewModifier {
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Theme.text.opacity(focused ? 0.08 : 0))
+            )
+            .focusable()
+            .focused($focused)
+            .animation(.easeOut(duration: 0.15), value: focused)
+    }
+}
+
+extension View {
+    func focusHighlight() -> some View {
+        modifier(FocusHighlight())
+    }
+}
+
 // MARK: - Markdown: view
 
 struct MarkdownView: View {
@@ -741,7 +771,11 @@ struct MarkdownView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 8 : 16) {
             ForEach(blocks) { block in
-                blockView(block)
+                if compact || block.kind.isTask || block.kind.isSpace {
+                    blockView(block)
+                } else {
+                    blockView(block).focusHighlight()
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1263,16 +1297,17 @@ struct NoteDetailView: View {
     @State private var content: String
     @State private var viewerImage: ViewerItem?
     @State private var comments: [CommentItem] = []
+    @State private var commentsError: String?
     @Environment(\.dismiss) private var dismiss
 
-    let loadComments: () async -> [CommentItem]
+    let loadComments: () async throws -> [CommentItem]
 
     init(
         memo: Memo,
         imageURLs: [URL],
         author: AuthorInfo,
         onSaveContent: @escaping (String) async -> Bool,
-        loadComments: @escaping () async -> [CommentItem]
+        loadComments: @escaping () async throws -> [CommentItem]
     ) {
         self.memo = memo
         self.imageURLs = imageURLs
@@ -1291,7 +1326,6 @@ struct NoteDetailView: View {
                     header
 
                     MarkdownView(content: content, onToggle: { toggleTask($0) })
-                        .focusable()
 
                     if !imageURLs.isEmpty {
                         imageRows
@@ -1301,7 +1335,7 @@ struct NoteDetailView: View {
                         tagRow
                     }
 
-                    if !comments.isEmpty {
+                    if !comments.isEmpty || commentsError != nil {
                         commentsSection
                     }
                 }
@@ -1316,7 +1350,12 @@ struct NoteDetailView: View {
             ImageViewer(url: item.url)
         }
         .task {
-            comments = await loadComments()
+            do {
+                comments = try await loadComments()
+                commentsError = nil
+            } catch {
+                commentsError = error.localizedDescription
+            }
         }
         .onExitCommand { dismiss() }
     }
@@ -1414,6 +1453,12 @@ struct NoteDetailView: View {
             Text("Yorumlar · \(comments.count)")
                 .font(.system(size: 24, weight: .semibold))
                 .foregroundStyle(Theme.text.opacity(0.7))
+
+            if let commentsError {
+                Text("Yorumlar yüklenemedi: \(commentsError)")
+                    .font(.system(size: 20))
+                    .foregroundStyle(.red)
+            }
 
             ForEach(comments) { comment in
                 HStack(alignment: .top, spacing: 18) {

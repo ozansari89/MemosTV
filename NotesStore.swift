@@ -205,11 +205,13 @@ final class NotesStore: ObservableObject {
         }
     }
 
-    /// Comments on a memo, oldest first, with author names and avatars.
-    func comments(for memo: Memo) async -> [CommentItem] {
-        guard let server = AppConfig.serverURL, let token = AppConfig.token,
-              let client = try? MemosClient(serverURL: server, token: token) else { return [] }
-        guard let fetched = try? await client.fetchComments(memoName: memo.name) else { return [] }
+    /// Comments on a memo, oldest first, with author names and avatars. Errors are thrown, not hidden.
+    func comments(for memo: Memo) async throws -> [CommentItem] {
+        guard let server = AppConfig.serverURL, let token = AppConfig.token else {
+            throw MemosError.invalidURL
+        }
+        let client = try MemosClient(serverURL: server, token: token)
+        let fetched = try await client.fetchComments(memoName: memo.name)
         await loadMissingAuthors(client: client, memos: fetched)
         return fetched
             .sorted { $0.date < $1.date }
