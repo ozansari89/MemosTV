@@ -76,17 +76,26 @@ private struct ChipBody: View {
             .padding(.vertical, 16)
             .background(backgroundColor, in: Capsule())
             .overlay(
-                Capsule().strokeBorder(Color.white.opacity(isFocused ? 0 : 0.12), lineWidth: 1)
+                Capsule().strokeBorder(borderColor, lineWidth: isSelected && !isFocused ? 3 : 1)
             )
             .shadow(color: .black.opacity(isFocused ? 0.35 : 0), radius: 18, y: 10)
             .scaleEffect(isFocused ? 1.06 : 1)
             .animation(.easeOut(duration: 0.18), value: isFocused)
     }
 
+    /// Focused: white fill so the label flips to black and stays readable.
+    /// Selected (not focused): only an accent frame, no fill.
+    /// Normal: faint fill.
     private var backgroundColor: Color {
         if isFocused { return .white }
-        if isSelected { return .accentColor }
+        if isSelected { return .clear }
         return Color.white.opacity(0.10)
+    }
+
+    private var borderColor: Color {
+        if isFocused { return .clear }
+        if isSelected { return .accentColor }
+        return Color.white.opacity(0.12)
     }
 }
 
@@ -347,11 +356,6 @@ struct NoteDetailView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .focusable()
 
-                    if !memo.tags.isEmpty {
-                        Text(memo.tags.map { "#\($0)" }.joined(separator: "  "))
-                            .font(.title3)
-                            .foregroundStyle(.secondary)
-                    }
                 }
                 .padding(100)
             }
