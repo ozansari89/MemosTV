@@ -11,12 +11,8 @@ struct SettingsView: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(
-                colors: [Color(white: 0.18), Color(white: 0.05)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
+            Theme.background
+                .ignoresSafeArea()
 
             VStack(alignment: .leading, spacing: 36) {
             Text("Memos Bağlantısı")
@@ -51,7 +47,7 @@ struct SettingsView: View {
         }
             .padding(120)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Theme.text)
     }
 
     private func save() async {

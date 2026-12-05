@@ -1,6 +1,27 @@
 import SwiftUI
 import UIKit
 
+// MARK: - Theme
+
+extension Color {
+    init(hex: UInt32, opacity: Double = 1) {
+        self.init(
+            .sRGB,
+            red: Double((hex >> 16) & 0xFF) / 255,
+            green: Double((hex >> 8) & 0xFF) / 255,
+            blue: Double(hex & 0xFF) / 255,
+            opacity: opacity
+        )
+    }
+}
+
+enum Theme {
+    static let background = Color(hex: 0x151B2B)   // main app background
+    static let surface = Color(hex: 0x202A3C)      // note view background (slightly transparent)
+    static let card = Color(hex: 0x303D52)         // card fill (used at 10% opacity)
+    static let text = Color(hex: 0xF1F5F9)         // all text
+}
+
 // MARK: - Image loading (Memos files require the Bearer token)
 
 final class AuthenticatedImageCache {
@@ -40,7 +61,7 @@ struct RemoteImage: View {
             } else if failed {
                 Image(systemName: "photo")
                     .font(.largeTitle)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.text.opacity(0.6))
             } else {
                 ProgressView()
             }
@@ -71,7 +92,7 @@ private struct ChipBody: View {
     var body: some View {
         configuration.label
             .font(.system(size: 26, weight: .semibold))
-            .foregroundStyle(isFocused ? Color.black : Color.white)
+            .foregroundStyle(isFocused ? Theme.background : Theme.text)
             .padding(.horizontal, 32)
             .padding(.vertical, 16)
             .background(backgroundColor, in: Capsule())
@@ -84,15 +105,15 @@ private struct ChipBody: View {
     }
 
     private var backgroundColor: Color {
-        if isFocused { return .white }
+        if isFocused { return Theme.text }
         if isSelected { return .clear }
-        return Color.white.opacity(0.10)
+        return Theme.card.opacity(0.5)
     }
 
     private var borderColor: Color {
         if isFocused { return .clear }
         if isSelected { return .accentColor }
-        return Color.white.opacity(0.12)
+        return Theme.text.opacity(0.12)
     }
 }
 
@@ -114,7 +135,7 @@ private struct TabBody: View {
         VStack(spacing: 12) {
             configuration.label
                 .font(.system(size: 32, weight: isSelected ? .bold : .medium))
-                .foregroundStyle(isSelected || isFocused ? Color.white : Color.white.opacity(0.55))
+                .foregroundStyle(isSelected || isFocused ? Theme.text : Theme.text.opacity(0.55))
             Capsule()
                 .fill(isSelected ? Color.accentColor : Color.clear)
                 .frame(width: 56, height: 5)
@@ -123,7 +144,7 @@ private struct TabBody: View {
         .padding(.vertical, 14)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(isFocused ? Color.white.opacity(0.12) : Color.clear)
+                .fill(isFocused ? Theme.text.opacity(0.12) : Color.clear)
         )
         .scaleEffect(isFocused ? 1.04 : 1)
         .animation(.easeOut(duration: 0.18), value: isFocused)
@@ -156,7 +177,7 @@ struct NotesView: View {
                     if !store.isLoading && store.visibleMemos.isEmpty && store.errorMessage == nil {
                         Text("Bu görünümde not yok.")
                             .font(.title3)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.text.opacity(0.6))
                     }
 
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 40) {
@@ -176,6 +197,8 @@ struct NotesView: View {
                 }
                 .padding(60)
             }
+            .background(Theme.background.ignoresSafeArea())
+            .foregroundStyle(Theme.text)
             .overlay {
                 if store.isLoading && store.memos.isEmpty {
                     ProgressView()
@@ -481,7 +504,7 @@ struct MarkdownView: View {
             HStack(alignment: .firstTextBaseline, spacing: 18) {
                 Text("•")
                     .font(.system(size: bodySize, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(Theme.text.opacity(0.6))
                 inline(block.text)
                     .font(.system(size: bodySize))
             }
@@ -490,7 +513,7 @@ struct MarkdownView: View {
             HStack(alignment: .firstTextBaseline, spacing: 16) {
                 Text("\(number).")
                     .font(.system(size: bodySize, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(Theme.text.opacity(0.6))
                 inline(block.text)
                     .font(.system(size: bodySize))
             }
@@ -502,7 +525,7 @@ struct MarkdownView: View {
                     .frame(width: 5)
                 inline(block.text)
                     .font(.system(size: bodySize))
-                    .foregroundStyle(.white.opacity(0.8))
+                    .foregroundStyle(Theme.text.opacity(0.8))
             }
             .fixedSize(horizontal: false, vertical: true)
 
@@ -513,12 +536,12 @@ struct MarkdownView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.white.opacity(0.08))
+                        .fill(Theme.text.opacity(0.08))
                 )
 
         case .divider:
             Rectangle()
-                .fill(Color.white.opacity(0.2))
+                .fill(Theme.text.opacity(0.2))
                 .frame(height: 2)
                 .padding(.vertical, compact ? 4 : 12)
 
@@ -586,9 +609,9 @@ struct TodoCheckbox: View {
         let radius = size * 0.28
         ZStack {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(done ? Color(red: 0.20, green: 0.78, blue: 0.52) : Color.white.opacity(0.06))
+                .fill(done ? Color(red: 0.20, green: 0.78, blue: 0.52) : Theme.text.opacity(0.06))
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(done ? Color.clear : Color.white.opacity(0.55), lineWidth: size * 0.09)
+                .strokeBorder(done ? Color.clear : Theme.text.opacity(0.55), lineWidth: size * 0.09)
             if done {
                 CheckmarkShape()
                     .stroke(Color.white, style: StrokeStyle(lineWidth: size * 0.13, lineCap: .round, lineJoin: .round))
@@ -626,7 +649,7 @@ private struct RowBody: View {
             .padding(.vertical, 12)
             .background(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(isFocused ? Color.white.opacity(0.14) : Color.clear)
+                    .fill(isFocused ? Theme.text.opacity(0.14) : Color.clear)
             )
             .scaleEffect(isFocused ? 1.02 : 1)
             .animation(.easeOut(duration: 0.15), value: isFocused)
@@ -659,8 +682,8 @@ struct TaskRow: View {
             TodoCheckbox(done: done, size: compact ? 26 : 40)
             Text(MarkdownParser.attributed(text))
                 .font(.system(size: bodySize))
-                .foregroundStyle(done ? Color.white.opacity(0.5) : Color.white)
-                .strikethrough(done, color: Color.white.opacity(0.6))
+                .foregroundStyle(done ? Theme.text.opacity(0.5) : Color.white)
+                .strikethrough(done, color: Theme.text.opacity(0.6))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -696,22 +719,26 @@ struct NoteCard: View {
                 if !memo.tags.isEmpty {
                     Text(memo.tags.map { "#\($0)" }.joined(separator: "  "))
                         .font(.system(size: 20, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.text.opacity(0.6))
                         .lineLimit(1)
                 }
 
                 Text(memo.date.formatted(date: .abbreviated, time: .shortened))
                     .font(.system(size: 18))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Theme.text.opacity(0.45))
             }
             .padding(30)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.text)
         }
         .frame(maxWidth: .infinity)
         .frame(height: Self.cardHeight)
-        .background(Color.white.opacity(0.08))
+        .background(Theme.card.opacity(0.10))
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(Theme.text.opacity(0.22), lineWidth: 1.5)
+        )
     }
 }
 
@@ -762,7 +789,7 @@ struct NoteDetailView: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Theme.text)
         .onExitCommand { dismiss() }
     }
 
@@ -779,31 +806,27 @@ struct NoteDetailView: View {
         }
     }
 
-    // Blurred copy of the first image as the backdrop; plain gradient when there is no image.
-    @ViewBuilder
+    // Main background, then a blurred copy of the first image, then a slightly transparent #202A3C surface.
     private var background: some View {
-        if let first = imageURLs.first {
-            Color.clear
-                .overlay { RemoteImage(url: first) }
-                .clipped()
-                .blur(radius: 90)
-                .overlay(Color.black.opacity(0.7))
-                .ignoresSafeArea()
-        } else {
-            LinearGradient(
-                colors: [Color(white: 0.18), Color(white: 0.05)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
+        ZStack {
+            Theme.background
+            if let first = imageURLs.first {
+                Color.clear
+                    .overlay { RemoteImage(url: first) }
+                    .clipped()
+                    .blur(radius: 90)
+                    .opacity(0.45)
+            }
+            Theme.surface.opacity(0.9)
         }
+        .ignoresSafeArea()
     }
 
     private var header: some View {
         HStack(alignment: .center) {
             Text(memo.date.formatted(date: .long, time: .shortened))
                 .font(.system(size: 26, weight: .medium))
-                .foregroundStyle(.white.opacity(0.7))
+                .foregroundStyle(Theme.text.opacity(0.7))
             Spacer()
             Button {
                 dismiss()
@@ -820,10 +843,10 @@ struct NoteDetailView: View {
                 ForEach(memo.tags, id: \.self) { tag in
                     Text("#\(tag)")
                         .font(.system(size: 22, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.85))
+                        .foregroundStyle(Theme.text.opacity(0.85))
                         .padding(.horizontal, 20)
                         .padding(.vertical, 10)
-                        .background(Capsule().fill(Color.white.opacity(0.14)))
+                        .background(Capsule().fill(Theme.text.opacity(0.14)))
                 }
             }
         }
