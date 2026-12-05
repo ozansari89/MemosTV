@@ -721,6 +721,21 @@ enum MarkdownParser {
     }
 }
 
+// MARK: - Focus effect for cards and photos
+
+struct FocusCardModifier: ViewModifier {
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(focused ? 1.03 : 1)
+            .shadow(color: .black.opacity(focused ? 0.5 : 0), radius: 26, y: 14)
+            .animation(.easeOut(duration: 0.2), value: focused)
+            .focusable()
+            .focused($focused)
+    }
+}
+
 // MARK: - Markdown: focus highlight
 
 struct FocusHighlight: ViewModifier {
@@ -1335,7 +1350,7 @@ struct NoteDetailView: View {
                         tagRow
                     }
 
-                    if !comments.isEmpty || commentsError != nil {
+                    if !comments.isEmpty {
                         commentsSection
                     }
                 }
@@ -1391,6 +1406,13 @@ struct NoteDetailView: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: 20) {
+            Button {
+                dismiss()
+            } label: {
+                Label("Kapat", systemImage: "xmark")
+            }
+            .buttonStyle(ChipButtonStyle())
+
             AvatarView(source: author.avatar, size: 56)
 
             VStack(alignment: .leading, spacing: 4) {
@@ -1404,13 +1426,6 @@ struct NoteDetailView: View {
             }
 
             Spacer()
-
-            Button {
-                dismiss()
-            } label: {
-                Label("Kapat", systemImage: "xmark")
-            }
-            .buttonStyle(ChipButtonStyle())
         }
     }
 
@@ -1441,7 +1456,7 @@ struct NoteDetailView: View {
         .frame(height: 408)
         .clipShape(shape)
         .overlay(shape.strokeBorder(Theme.text.opacity(0.3), lineWidth: 1))
-        .focusable()
+        .modifier(FocusCardModifier())
         .onTapGesture {
             viewerImage = ViewerItem(url: url)
         }
@@ -1453,12 +1468,6 @@ struct NoteDetailView: View {
             Text("Yorumlar · \(comments.count)")
                 .font(.system(size: 24, weight: .semibold))
                 .foregroundStyle(Theme.text.opacity(0.7))
-
-            if let commentsError {
-                Text("Yorumlar yüklenemedi: \(commentsError)")
-                    .font(.system(size: 20))
-                    .foregroundStyle(.red)
-            }
 
             ForEach(comments) { comment in
                 HStack(alignment: .top, spacing: 18) {
