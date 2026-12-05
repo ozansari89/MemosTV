@@ -205,7 +205,15 @@ struct NotesView: View {
                         .scaleEffect(2)
                 }
             }
-            .task { await store.load() }
+            .task {
+                // Refresh now, then every 10 seconds while the app is open.
+                while !Task.isCancelled {
+                    if !store.isLoading {
+                        await store.load()
+                    }
+                    try? await Task.sleep(nanoseconds: 10_000_000_000)
+                }
+            }
             .fullScreenCover(isPresented: $showSettings) {
                 SettingsView(
                     onSave: { Task { await store.reload() } },
@@ -228,13 +236,9 @@ struct NotesView: View {
     /// so one swipe left from the first tab reaches them.
     private var topRow: some View {
         HStack(alignment: .center, spacing: 20) {
-            Button {
-                showSettings = true
-            } label: {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 26, weight: .semibold))
+            SourceBar(sources: store.sources, selected: store.source) { source in
+                Task { await store.select(source) }
             }
-            .buttonStyle(ChipButtonStyle())
 
             Button {
                 Task { await store.load() }
@@ -244,9 +248,13 @@ struct NotesView: View {
             }
             .buttonStyle(ChipButtonStyle())
 
-            SourceBar(sources: store.sources, selected: store.source) { source in
-                Task { await store.select(source) }
+            Button {
+                showSettings = true
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 26, weight: .semibold))
             }
+            .buttonStyle(ChipButtonStyle())
         }
     }
 }

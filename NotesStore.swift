@@ -40,6 +40,7 @@ final class NotesStore: ObservableObject {
     @Published private(set) var errorMessage: String?
 
     private var currentUser: String?
+    private var loadGeneration = 0
 
     var sources: [NotesSource] {
         [.mine, .explore] + spaces.map { NotesSource.space($0) }
@@ -85,6 +86,8 @@ final class NotesStore: ObservableObject {
             errorMessage = "Bağlantı ayarlı değil."
             return
         }
+        loadGeneration += 1
+        let generation = loadGeneration
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
@@ -98,7 +101,10 @@ final class NotesStore: ObservableObject {
             if let fetched = try? await client.fetchSpaces() {
                 spaces = fetched
             }
-            memos = try await client.fetchAllMemos(filter: makeFilter(for: source))
+            let fetched = try await client.fetchAllMemos(filter: makeFilter(for: source))
+            // A newer load was started meanwhile (e.g. a source change); drop this stale result.
+            guard generation == loadGeneration else { return }
+            memos = fetched
 
             if let tag = selectedTag, !tagCounts.contains(where: { $0.tag == tag }) {
                 selectedTag = nil
